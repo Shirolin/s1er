@@ -2058,6 +2058,33 @@ h2 {
   color: var(--ink-soft);
 }
 
+/* —— 宣传片 —— */
+
+.promo__frame {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--stage);
+}
+
+.promo__video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #09090b;
+}
+
+.promo__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 14px;
+  font-size: var(--t-small);
+  color: var(--ink-muted);
+}
+
 .back-home {
   display: inline-flex;
   align-items: center;

@@ -34,13 +34,15 @@ S1er 是使用 Flutter 开发的第三方 Stage1st（S1）论坛客户端。基�
 ## 截图展示
 
 <p align="center">
-  <img src="site/assets/screenshots/hero-pc-thread.webp" alt="桌面端：主题列表与帖子详情" width="720" />
+  <img src="site/assets/screenshots/hero-pc-thread.webp" alt="桌面端深色：主题列表与帖子详情" width="410" />
+  <img src="site/assets/screenshots/hero-pc-thread-light.webp" alt="桌面端浅色：暖沙双栏阅读" width="410" />
 </p>
 
 <p align="center">
-  <img src="site/assets/screenshots/mobile-forum-list.webp" alt="手机端版块列表" width="180" />
-  <img src="site/assets/screenshots/mobile-thread-list.webp" alt="手机端主题列表" width="180" />
-  <img src="site/assets/screenshots/mobile-compose.webp" alt="手机端发帖界面" width="180" />
+  <img src="site/assets/screenshots/mobile-forum-list.webp" alt="手机端浅色版块列表" width="180" />
+  <img src="site/assets/screenshots/mobile-thread-list.webp" alt="手机端深色主题列表" width="180" />
+  <img src="site/assets/screenshots/mobile-compose.webp" alt="手机端发帖与麻将脸表情" width="180" />
+  <img src="site/assets/screenshots/mobile-settings.webp" alt="手机端浅色主题与字号设置" width="180" />
 </p>
 
 更多界面预览与展示见 [S1er 官方宣传站](https://shirolin.github.io/s1er/)。原始无损截图（PNG）保存在 [`assets/screenshot/`](assets/screenshot/) 目录中。

@@ -41,7 +41,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/styles.css?v=20261109a" />
+    <link rel="stylesheet" href="css/styles.css?v=20261129a" />
     <meta property="og:title" content="S1er — Stage1st 第三方客户端" />
     <meta
       property="og:description"
@@ -100,6 +100,7 @@
             <span>S1er</span>
           </a>
           <nav class="top__nav" aria-label="主导航">
+            <a href="#promo">宣传片</a>
             <a href="#floor">楼层</a>
             <a href="#more">功能</a>
             <a href="#faces">表情</a>
@@ -252,6 +253,35 @@
               <a class="link" href="https://github.com/Shirolin/s1er" rel="noopener noreferrer">源代码</a>
             </div>
             <p class="hero__note">GPL-3.0-or-later · 免费 · 与 Stage1st 官方无关</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 宣传片：30 秒速览 v0.16.1 -->
+      <section class="section" id="promo" aria-labelledby="promo-title">
+        <div class="wrap">
+          <div class="floor-head">
+            <h2 id="promo-title">三十秒，看个大概</h2>
+            <p>桌面双栏、手机深浅双主题、890 张本地麻将脸和 Material You 动态配色，实机画面都在里面。</p>
+          </div>
+          <div class="promo__frame">
+            <video
+              class="promo__video"
+              controls
+              playsinline
+              preload="metadata"
+              poster="assets/video/s1er-promo-cover.webp"
+              width="1920"
+              height="1080"
+              aria-label="S1er v0.16.1 产品宣传视频"
+            >
+              <source src="assets/video/s1er-promo.mp4" type="video/mp4" />
+              你的浏览器不支持内嵌视频播放，可以<a href="assets/video/s1er-promo.mp4" download>直接下载 MP4</a>观看。
+            </video>
+          </div>
+          <div class="promo__meta">
+            <span>30 秒 · 1920×1080 · 60fps</span>
+            <a class="link" href="assets/video/s1er-promo.mp4" download="s1er-promo.mp4">下载宣传片 (MP4)</a>
           </div>
         </div>
       </section>

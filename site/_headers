@@ -19,6 +19,9 @@
 *.svg
   Cache-Control: public, max-age=31536000, immutable
 
+*.mp4
+  Cache-Control: public, max-age=31536000, immutable
+
 # HTML: revalidate on each visit
 /index.html
   Cache-Control: public, max-age=0, must-revalidate

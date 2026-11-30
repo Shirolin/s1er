@@ -5,6 +5,18 @@ All notable changes to S1er will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-11-30
+
+### Fixed
+
+- **Windows 端人机安全验证无法通过与关闭闪退**：Windows 验证页改用独立的纯原生无 CDP WebView2 窗口（`com.s1er/esa_webview`），避免 `flutter_inappwebview_windows` 硬编码启用 CDP `Runtime.enable` 触发阿里云 ESA 风控；修复验证通过瞬间同步销毁导致的 COM 回调重入闪退与重入/主窗退出生命周期竞态。
+- **验证页使用真实原生 User-Agent**：取消对验证 WebView 强制伪装 iPhone Safari UA，消除桌面端与安卓端环境指纹矛盾。
+- **手动关闭与返回前抢救通行 Cookie**：全平台在用户滑完后提前点击关闭/返回时自动做一次快速 Cookie 检查（Windows 500ms / 移动端与 macOS 400ms 超时兜底），已签发新票据时自动带回主应用；iOS 禁用 `allowsBackForwardNavigationGestures` 避免左滑手势与滑块冲突。
+
+### Changed
+
+- **构建与发版提速**（#64）：开启 Windows MSVC `/MP` 多核编译、Android Gradle 并行与构建缓存，`release.ps1 build` 在 `flutter clean` 前后自动暂存复用 Windows NuGet 静态依赖包。
+
 ## [0.17.0] - 2026-11-30
 
 ### Added

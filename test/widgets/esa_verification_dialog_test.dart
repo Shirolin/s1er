@@ -384,6 +384,63 @@ void main() {
       expect(result, isNull);
     });
 
+    testWidgets('点击顶栏关闭按钮时若已签发通行 Cookie 则顺手带回主应用', (tester) async {
+      var finished = false;
+      var actionsSent = false;
+      List<Cookie>? result;
+
+      await tester.pumpWidget(
+        buildHost(
+          onOpen: () {},
+          trigger: (context) {
+            showEsaVerificationDialog(
+              context,
+              targetUri: targetUri,
+              userAgent: S1Constants.mobileUserAgent,
+              isEsaCookieName: _testIsEsaCookieName,
+              webViewBuilder: (
+                context, {
+                required targetUri,
+                required userAgent,
+                required isEsaCookieName,
+                required onProgressChanged,
+                required onVerified,
+                required onActionsReady,
+                required onOpenInBrowser,
+              }) {
+                if (!actionsSent) {
+                  actionsSent = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    onActionsReady(
+                      EsaWebViewActions(
+                        reload: () async {},
+                        checkCookies: () async => [
+                          Cookie('acw_sc__v3', 'rescued-token'),
+                        ],
+                      ),
+                    );
+                  });
+                }
+                return const SizedBox.expand();
+              },
+            ).then((value) {
+              finished = true;
+              result = value;
+            });
+          },
+        ),
+      );
+
+      await tester.tap(find.text('打开验证'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+
+      expect(finished, isTrue);
+      expect(result?.map((c) => c.value), ['rescued-token']);
+    });
+
     testWidgets(
       'Linux 降级平台展示外部浏览器提示并调用 browserLauncher',
       (tester) async {

@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "esa_verification_window.h"
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -25,6 +26,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  esa_verification_channel_ = RegisterEsaVerificationChannel(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +43,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  ShutdownEsaVerificationWindow();
+  esa_verification_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

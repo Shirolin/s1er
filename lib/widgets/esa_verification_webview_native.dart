@@ -1,10 +1,60 @@
 import 'package:cookie_jar/cookie_jar.dart' as cj;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' as inapp;
 
 import '../config/api_config.dart';
 import 'esa_verification_dialog.dart';
+
+const _windowsEsaChannel = MethodChannel('com.s1er/esa_webview');
+
+/// Windows 端使用独立原生无 CDP WebView2 窗口承载人机验证，避免
+/// `flutter_inappwebview_windows` 硬编码启用 CDP `Runtime.enable` 触发 ESA 风控。
+bool get usesPlatformNativeEsaWindow =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+/// 通过 Windows 原生无 CDP WebView2 弹窗完成人机验证并返回 ESA Cookie 列表。
+Future<List<cj.Cookie>?> showPlatformNativeEsaVerification(
+  Uri targetUri,
+) async {
+  try {
+    final rawList = await _windowsEsaChannel.invokeMethod<List<Object?>>(
+      'verify',
+      <String, Object>{'url': targetUri.toString()},
+    );
+    if (rawList == null || rawList.isEmpty) return null;
+    final cookies = <cj.Cookie>[];
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final name = item['name']?.toString() ?? '';
+      final value = item['value']?.toString() ?? '';
+      if (name.isEmpty || value.isEmpty) continue;
+      final cookie = cj.Cookie(name, value)
+        ..path = (item['path']?.toString().isNotEmpty ?? false)
+            ? item['path'].toString()
+            : '/'
+        ..httpOnly = item['httpOnly'] == true
+        ..secure = item['secure'] == true;
+      final domain = item['domain']?.toString();
+      if (domain != null && domain.isNotEmpty) {
+        cookie.domain = domain;
+      }
+      final expiresMs = item['expiresMs'];
+      if (expiresMs is int && expiresMs > 0) {
+        cookie.expires = DateTime.fromMillisecondsSinceEpoch(
+          expiresMs,
+          isUtc: true,
+        );
+      }
+      cookies.add(cookie);
+    }
+    return cookies.isEmpty ? null : cookies;
+  } on PlatformException catch (e) {
+    debugPrint('Windows native ESA verification failed: $e');
+    return null;
+  }
+}
 
 /// 原生端仅 Android / iOS / macOS / Windows 支持 `flutter_inappwebview`；
 /// Linux 运行时降级到外部浏览器提示视图。
@@ -23,7 +73,7 @@ bool get isEsaWebViewSupported {
 Widget buildEsaVerificationWebView(
   BuildContext context, {
   required Uri targetUri,
-  required String userAgent,
+  required String? userAgent,
   required bool Function(String name) isEsaCookieName,
   required void Function(int progress) onProgressChanged,
   required void Function(List<cj.Cookie> cookies) onVerified,
@@ -46,7 +96,7 @@ Widget buildEsaVerificationWebView(
 class _NativeEsaVerificationWebView extends StatefulWidget {
   const _NativeEsaVerificationWebView({
     required this.targetUri,
-    required this.userAgent,
+    this.userAgent,
     required this.isEsaCookieName,
     required this.onProgressChanged,
     required this.onVerified,
@@ -54,7 +104,7 @@ class _NativeEsaVerificationWebView extends StatefulWidget {
   });
 
   final Uri targetUri;
-  final String userAgent;
+  final String? userAgent;
   final bool Function(String name) isEsaCookieName;
   final void Function(int progress) onProgressChanged;
   final void Function(List<cj.Cookie> cookies) onVerified;
@@ -207,11 +257,14 @@ class _NativeEsaVerificationWebViewState
 
   Future<List<cj.Cookie>?> _checkVerificationPassed({
     bool retryOnceAfterDelay = false,
+    bool requireChallengePageExited = true,
   }) async {
-    final stillChallenge = await _isStillChallengePage();
-    if (stillChallenge) return null;
+    if (requireChallengePageExited) {
+      final stillChallenge = await _isStillChallengePage();
+      if (stillChallenge) return null;
+    }
 
-    final title = await _readPageTitle();
+    final title = requireChallengePageExited ? await _readPageTitle() : null;
     var cookies = await _readEsaCookies();
     if (hasEsaPassCookie(
       cookies,
@@ -228,8 +281,11 @@ class _NativeEsaVerificationWebViewState
     if (retryOnceAfterDelay && mounted && !_verified) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!mounted || _verified) return null;
-      if (await _isStillChallengePage()) return null;
-      final retryTitle = await _readPageTitle();
+      if (requireChallengePageExited && await _isStillChallengePage()) {
+        return null;
+      }
+      final retryTitle =
+          requireChallengePageExited ? await _readPageTitle() : null;
       cookies = await _readEsaCookies();
       if (hasEsaPassCookie(
         cookies,
@@ -263,11 +319,14 @@ class _NativeEsaVerificationWebViewState
         url: inapp.WebUri.uri(widget.targetUri),
       ),
       initialSettings: inapp.InAppWebViewSettings(
-        userAgent: widget.userAgent,
+        // 留空以使用各平台 WebView 真实原生 UA，避免桌面 WebView2 / Android WebView
+        // 伪装为 iPhone Safari 触发阿里云 ESA 环境指纹风控。
+        userAgent: widget.userAgent ?? '',
         javaScriptEnabled: true,
         domStorageEnabled: true,
         useShouldOverrideUrlLoading: true,
         mediaPlaybackRequiresUserGesture: true,
+        allowsBackForwardNavigationGestures: false,
       ),
       onWebViewCreated: (controller) {
         _controller = controller;
@@ -280,7 +339,9 @@ class _NativeEsaVerificationWebViewState
                 debugPrint('ESA WebView reload failed: $e');
               }
             },
-            checkCookies: _checkVerificationPassed,
+            checkCookies: () => _checkVerificationPassed(
+              requireChallengePageExited: false,
+            ),
           ),
         );
       },

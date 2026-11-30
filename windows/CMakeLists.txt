@@ -32,6 +32,13 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
+# Enable multi-processor compilation for MSVC so native plugins (e.g.
+# flutter_inappwebview_windows) compile across all CPU cores instead of
+# single-threaded.
+if(MSVC)
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
+endif()
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by
@@ -56,6 +63,12 @@ add_subdirectory("runner")
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+# Runner directly links Microsoft.Web.WebView2.targets for the CDP-free ESA
+# verification window, so ensure NuGet packages are restored before runner builds.
+if(TARGET flutter_inappwebview_windows_DEPENDENCIES_DOWNLOAD)
+  add_dependencies(${BINARY_NAME} flutter_inappwebview_windows_DEPENDENCIES_DOWNLOAD)
+endif()
 
 
 # === Installation ===

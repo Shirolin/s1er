@@ -30,7 +30,7 @@ class EsaWebViewActions {
 typedef EsaWebViewBuilder = Widget Function(
   BuildContext context, {
   required Uri targetUri,
-  required String userAgent,
+  required String? userAgent,
   required bool Function(String name) isEsaCookieName,
   required void Function(int progress) onProgressChanged,
   required void Function(List<Cookie> cookies) onVerified,
@@ -127,11 +127,14 @@ bool hasEsaPassCookie(
 Future<List<Cookie>?> showEsaVerificationDialog(
   BuildContext context, {
   required Uri targetUri,
-  required String userAgent,
+  String? userAgent,
   required bool Function(String name) isEsaCookieName,
   EsaWebViewBuilder? webViewBuilder,
   EsaBrowserLauncher browserLauncher = launchUrl,
 }) {
+  if (webViewBuilder == null && esa_webview.usesPlatformNativeEsaWindow) {
+    return esa_webview.showPlatformNativeEsaVerification(targetUri);
+  }
   return Navigator.of(context, rootNavigator: true).push<List<Cookie>?>(
     MaterialPageRoute<List<Cookie>?>(
       fullscreenDialog: true,
@@ -151,14 +154,14 @@ class EsaVerificationDialog extends StatefulWidget {
   const EsaVerificationDialog({
     super.key,
     required this.targetUri,
-    required this.userAgent,
+    this.userAgent,
     required this.isEsaCookieName,
     this.webViewBuilder,
     this.browserLauncher = launchUrl,
   });
 
   final Uri targetUri;
-  final String userAgent;
+  final String? userAgent;
   final bool Function(String name) isEsaCookieName;
   final EsaWebViewBuilder? webViewBuilder;
   final EsaBrowserLauncher browserLauncher;
@@ -171,6 +174,7 @@ class _EsaVerificationDialogState extends State<EsaVerificationDialog> {
   EsaWebViewActions? _actions;
   int _progress = 0;
   bool _checking = false;
+  bool _closing = false;
   bool _completed = false;
 
   bool get _hasWebView =>
@@ -182,10 +186,32 @@ class _EsaVerificationDialogState extends State<EsaVerificationDialog> {
     Navigator.of(context).pop<List<Cookie>?>(cookies);
   }
 
-  void _close() {
+  /// 手动关闭前顺手做一次快速 Cookie 检查（400ms 超时兜底）：
+  /// 若用户刚滑完就提前点了关闭，仍能把已签发的通行票据带回主应用。
+  Future<void> _close() async {
+    if (_completed || _closing || !mounted) return;
+    _closing = true;
+    List<Cookie>? rescued;
+    final actions = _actions;
+    if (actions != null) {
+      try {
+        final cookies = await Future<List<Cookie>?>.value(
+          actions.checkCookies(),
+        ).timeout(
+          const Duration(milliseconds: 400),
+          onTimeout: () => const <Cookie>[],
+        );
+        if (cookies != null && cookies.isNotEmpty) {
+          rescued = cookies;
+        }
+      } on Object catch (e) {
+        debugPrint('ESA close-time cookie check failed: $e');
+        rescued = null;
+      }
+    }
     if (_completed || !mounted) return;
     _completed = true;
-    Navigator.of(context).pop<List<Cookie>?>(null);
+    Navigator.of(context).pop<List<Cookie>?>(rescued);
   }
 
   Future<void> _handleReload() async {
@@ -244,100 +270,108 @@ class _EsaVerificationDialogState extends State<EsaVerificationDialog> {
     final builder =
         widget.webViewBuilder ?? esa_webview.buildEsaVerificationWebView;
 
-    return Scaffold(
-      backgroundColor: S1Surface.page(scheme),
-      appBar: AppBar(
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        automaticallyImplyLeading: false,
-        backgroundColor: S1Surface.chrome(scheme),
-        titleSpacing: 16,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '安全验证',
-              style: textTheme.titleMedium,
-            ),
-            Text(
-              'Stage1st 需要确认你是真人，完成滑块后将自动继续',
-              style: textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _close();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: S1Surface.page(scheme),
+        appBar: AppBar(
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          automaticallyImplyLeading: false,
+          backgroundColor: S1Surface.chrome(scheme),
+          titleSpacing: 16,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '安全验证',
+                style: textTheme.titleMedium,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              Text(
+                'Stage1st 需要确认你是真人，完成滑块后将自动继续',
+                style: textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+          actions: [
+            if (_hasWebView)
+              IconButton(
+                onPressed: _actions == null ? null : _handleReload,
+                icon: const Icon(Icons.refresh),
+                tooltip: '刷新',
+              ),
+            IconButton(
+              onPressed: _close,
+              icon: const Icon(Icons.close),
+              tooltip: '关闭',
             ),
           ],
+          bottom: _hasWebView && _progress > 0 && _progress < 100
+              ? PreferredSize(
+                  preferredSize: const Size.fromHeight(3),
+                  child: LinearProgressIndicator(
+                    value: _progress / 100,
+                    minHeight: 3,
+                  ),
+                )
+              : null,
         ),
-        actions: [
-          if (_hasWebView)
-            IconButton(
-              onPressed: _actions == null ? null : _handleReload,
-              icon: const Icon(Icons.refresh),
-              tooltip: '刷新',
-            ),
-          IconButton(
-            onPressed: _close,
-            icon: const Icon(Icons.close),
-            tooltip: '关闭',
-          ),
-        ],
-        bottom: _hasWebView && _progress > 0 && _progress < 100
-            ? PreferredSize(
-                preferredSize: const Size.fromHeight(3),
-                child: LinearProgressIndicator(
-                  value: _progress / 100,
-                  minHeight: 3,
+        body: builder(
+          context,
+          targetUri: widget.targetUri,
+          userAgent: widget.userAgent,
+          isEsaCookieName: widget.isEsaCookieName,
+          onProgressChanged: (progress) {
+            if (!mounted || progress == _progress) return;
+            setState(() => _progress = progress);
+          },
+          onVerified: _finishWithCookies,
+          onActionsReady: (actions) {
+            if (!mounted) return;
+            setState(() => _actions = actions);
+          },
+          onOpenInBrowser: _openInBrowser,
+        ),
+        bottomNavigationBar: _hasWebView
+            ? ColoredBox(
+                color: S1BottomBarStyle.background(scheme),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      child: FilledButton.icon(
+                        onPressed: _checking ? null : _handleManualCheck,
+                        icon: _checking
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: scheme.onPrimary,
+                                ),
+                              )
+                            : const Icon(Icons.verified_user_outlined),
+                        label: Text(_checking ? '正在检查验证状态…' : '我已完成验证'),
+                      ),
+                    ),
+                    const S1SystemBottomInset(),
+                  ],
                 ),
               )
-            : null,
+            : const S1SystemBottomInset(),
       ),
-      body: builder(
-        context,
-        targetUri: widget.targetUri,
-        userAgent: widget.userAgent,
-        isEsaCookieName: widget.isEsaCookieName,
-        onProgressChanged: (progress) {
-          if (!mounted || progress == _progress) return;
-          setState(() => _progress = progress);
-        },
-        onVerified: _finishWithCookies,
-        onActionsReady: (actions) {
-          if (!mounted) return;
-          setState(() => _actions = actions);
-        },
-        onOpenInBrowser: _openInBrowser,
-      ),
-      bottomNavigationBar: _hasWebView
-          ? ColoredBox(
-              color: S1BottomBarStyle.background(scheme),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                    child: FilledButton.icon(
-                      onPressed: _checking ? null : _handleManualCheck,
-                      icon: _checking
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: scheme.onPrimary,
-                              ),
-                            )
-                          : const Icon(Icons.verified_user_outlined),
-                      label: Text(_checking ? '正在检查验证状态…' : '我已完成验证'),
-                    ),
-                  ),
-                  const S1SystemBottomInset(),
-                ],
-              ),
-            )
-          : const S1SystemBottomInset(),
     );
   }
 }

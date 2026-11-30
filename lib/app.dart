@@ -269,7 +269,6 @@ class _S1AppState extends ConsumerState<S1App> with WidgetsBindingObserver {
     return showEsaVerificationDialog(
       navContext,
       targetUri: verificationUri,
-      userAgent: S1Constants.mobileUserAgent,
       isEsaCookieName: EsaChallengeDetector.isEsaCookieName,
     );
   }

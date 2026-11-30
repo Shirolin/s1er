@@ -61,3 +61,16 @@ class UpdateCheckException implements Exception {
   @override
   String toString() => message;
 }
+
+class HumanVerificationRequiredException implements Exception {
+  const HumanVerificationRequiredException({
+    this.requestUri,
+    this.message = 'Stage1st 需要进行人机安全验证',
+  });
+
+  final Uri? requestUri;
+  final String message;
+
+  @override
+  String toString() => message;
+}

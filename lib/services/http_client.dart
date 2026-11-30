@@ -16,8 +16,10 @@ import 'encrypted_cookie_storage.dart';
 import 'talker.dart';
 import '../models/app_exceptions.dart';
 import 's1_http_event.dart';
+import 'esa_verification_coordinator.dart';
 import '../utils/server_notice.dart';
 import '../utils/discuz_error_body.dart';
+import '../utils/esa_challenge.dart';
 
 class S1HttpClient {
   S1HttpClient(this._ref)
@@ -29,13 +31,23 @@ class S1HttpClient {
   S1HttpClient.test(
     this._testContainer,
     Dio dio, {
+    PersistCookieJar? cookieJar,
+    bool attachInterceptors = false,
     DateTime Function()? now,
     Future<void> Function(Duration)? delay,
   })  : _ref = null,
         _dio = dio,
+        _cookieJar = cookieJar,
         _initialized = true,
         _now = now ?? DateTime.now,
-        _delay = delay ?? _defaultDelay;
+        _delay = delay ?? _defaultDelay {
+    if (attachInterceptors) {
+      if (cookieJar != null) {
+        _dio.interceptors.add(CookieManager(cookieJar));
+      }
+      _dio.interceptors.add(_buildInterceptorsWrapper());
+    }
+  }
 
   late Dio _dio;
   bool _initialized = false;
@@ -102,143 +114,250 @@ class S1HttpClient {
       _dio.interceptors.add(CookieManager(_cookieJar!));
     }
 
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) async {
-          await _enforceRateLimit(isMedia: _isMediaRequest(options));
+    _dio.interceptors.add(_buildInterceptorsWrapper());
+    _initialized = true;
+  }
 
-          if (options.extra['s1DesktopUa'] == true && !_isWeb) {
-            options.headers['User-Agent'] = S1Constants.desktopUserAgent;
+  /// 将阿里云 ESA 人机验证颁发的通行 Cookie 合并保存到本地 CookieJar，
+  /// 不清空现有登录态 Cookie；Web 端或未初始化 CookieJar 时安全 no-op。
+  Future<void> mergeEsaCookies(List<Cookie> cookies) async {
+    if (_isWeb) return;
+    final jar = _cookieJar;
+    if (jar == null) return;
+
+    final esaCookies = EsaChallengeDetector.filterEsaCookies(cookies);
+    if (esaCookies.isEmpty) return;
+
+    final apiUri = Uri.parse('https://${ResourceDomains.apiHost}/');
+    // 先将可能残留的同名 Domain Cookie 过期清除，避免与 Host-Only Cookie 并存导致
+    // 请求头同时携带新旧两份 acw_sc__v3 / acw_tc。
+    final expireDomainCookies = esaCookies
+        .map(
+          (cookie) => Cookie(cookie.name, '')
+            ..domain = ResourceDomains.apiHost
+            ..path = '/'
+            ..maxAge = 0,
+        )
+        .toList(growable: false);
+    await jar.saveFromResponse(apiUri, expireDomainCookies);
+
+    // 统一按 Host-Only（domain = null）写入，与 ESA 服务端原生 Set-Cookie 保持一致。
+    final normalized = esaCookies.map((cookie) {
+      return Cookie(cookie.name, cookie.value)
+        ..path =
+            (cookie.path != null && cookie.path!.isNotEmpty) ? cookie.path : '/'
+        ..expires = cookie.expires
+        ..maxAge = cookie.maxAge
+        ..httpOnly = cookie.httpOnly
+        ..secure = cookie.secure;
+    }).toList(growable: false);
+
+    await jar.saveFromResponse(apiUri, normalized);
+  }
+
+  InterceptorsWrapper _buildInterceptorsWrapper() {
+    return InterceptorsWrapper(
+      onRequest: (options, handler) async {
+        await _enforceRateLimit(isMedia: _isMediaRequest(options));
+
+        if (options.extra['s1DesktopUa'] == true && !_isWeb) {
+          options.headers['User-Agent'] = S1Constants.desktopUserAgent;
+        }
+
+        final skipFormhash = options.extra['s1SkipFormhash'] == true ||
+            _isForumAttachmentUpload(options);
+        final currentFormhash = _read(formhashProvider);
+        if (!skipFormhash &&
+            currentFormhash.isNotEmpty &&
+            (options.method == 'POST' || options.method == 'PUT')) {
+          if (!options.path.contains('formhash=')) {
+            final separator = options.path.contains('?') ? '&' : '?';
+            options.path =
+                '${options.path}${separator}formhash=$currentFormhash';
           }
 
-          final skipFormhash = options.extra['s1SkipFormhash'] == true ||
-              _isForumAttachmentUpload(options);
-          final currentFormhash = _read(formhashProvider);
-          if (!skipFormhash &&
-              currentFormhash.isNotEmpty &&
-              (options.method == 'POST' || options.method == 'PUT')) {
-            if (!options.path.contains('formhash=')) {
-              final separator = options.path.contains('?') ? '&' : '?';
-              options.path =
-                  '${options.path}${separator}formhash=$currentFormhash';
+          if (options.data is Map) {
+            final dataMap = options.data as Map;
+            if (!dataMap.containsKey('formhash')) {
+              dataMap['formhash'] = currentFormhash;
             }
-
-            if (options.data is Map) {
-              final dataMap = options.data as Map;
-              if (!dataMap.containsKey('formhash')) {
-                dataMap['formhash'] = currentFormhash;
-              }
-            } else if (options.data is String) {
-              final dataStr = options.data as String;
-              if (!dataStr.contains('formhash=')) {
-                options.data = dataStr.isEmpty
-                    ? 'formhash=$currentFormhash'
-                    : '$dataStr&formhash=$currentFormhash';
-              }
-            } else if (options.data is! FormData) {
-              options.data ??= {'formhash': currentFormhash};
+          } else if (options.data is String) {
+            final dataStr = options.data as String;
+            if (!dataStr.contains('formhash=')) {
+              options.data = dataStr.isEmpty
+                  ? 'formhash=$currentFormhash'
+                  : '$dataStr&formhash=$currentFormhash';
             }
+          } else if (options.data is! FormData) {
+            options.data ??= {'formhash': currentFormhash};
           }
+        }
 
-          _applyForumPostHeaders(options);
-          // Native auth images: CookieManager 只按请求 host 匹配；若登录
-          // Cookie 是 host-only（无 Domain=.stage1st.com），不会带到
-          // img.stage1st.com。与 proxy_server _attachCookies 对齐，强制带上
-          // API 会话 Cookie + Referer（CDN/源站防盗链）。
-          await _applyAuthImageRequest(options);
+        _applyForumPostHeaders(options);
+        // Native auth images: CookieManager 只按请求 host 匹配；若登录
+        // Cookie 是 host-only（无 Domain=.stage1st.com），不会带到
+        // img.stage1st.com。与 proxy_server _attachCookies 对齐，强制带上
+        // API 会话 Cookie + Referer（CDN/源站防盗链）。
+        await _applyAuthImageRequest(options);
 
-          if (_isWeb) {
-            final uri = Uri.parse(options.path);
-            final rule = ResourceDomains.match(uri.host);
+        if (_isWeb) {
+          final uri = Uri.parse(options.path);
+          final rule = ResourceDomains.match(uri.host);
 
-            if (!options.path.startsWith(_proxyUrl) &&
-                rule != null &&
-                ResourceDomains.requiresProxy(uri.host)) {
-              if (rule.type == ResourceType.authImage) {
-                options.path =
-                    '$_proxyUrl/img-proxy?url=${Uri.encodeComponent(options.path)}';
-              } else if (rule.type == ResourceType.api) {
-                final path = uri.path;
-                final queryParts = options.path.split('?');
-                final rawQuery = queryParts.length > 1
-                    ? queryParts.sublist(1).join('?')
-                    : '';
-                options.path =
-                    '$_proxyUrl$path${rawQuery.isNotEmpty ? '?$rawQuery' : ''}';
-              }
-            } else if (!options.path.startsWith(_proxyUrl) &&
-                options.method == 'GET' &&
-                options.responseType == ResponseType.bytes &&
-                ResourceDomains.isAllowedImgProxyTarget(uri)) {
+          if (!options.path.startsWith(_proxyUrl) &&
+              rule != null &&
+              ResourceDomains.requiresProxy(uri.host)) {
+            if (rule.type == ResourceType.authImage) {
               options.path =
                   '$_proxyUrl/img-proxy?url=${Uri.encodeComponent(options.path)}';
+            } else if (rule.type == ResourceType.api) {
+              final path = uri.path;
+              final queryParts = options.path.split('?');
+              final rawQuery =
+                  queryParts.length > 1 ? queryParts.sublist(1).join('?') : '';
+              options.path =
+                  '$_proxyUrl$path${rawQuery.isNotEmpty ? '?$rawQuery' : ''}';
             }
-
-            // 代理请求注入访问令牌
-            if (options.path.startsWith(_proxyUrl) &&
-                EnvConfig.proxyAuthToken.isNotEmpty) {
-              options.headers[proxyAuthHeader] = EnvConfig.proxyAuthToken;
-            }
+          } else if (!options.path.startsWith(_proxyUrl) &&
+              options.method == 'GET' &&
+              options.responseType == ResponseType.bytes &&
+              ResourceDomains.isAllowedImgProxyTarget(uri)) {
+            options.path =
+                '$_proxyUrl/img-proxy?url=${Uri.encodeComponent(options.path)}';
           }
 
-          handler.next(options);
-        },
-        onResponse: (response, handler) {
-          final formhash = FormhashExtractor.fromApiResponse(response.data);
-          if (formhash != null) {
-            _read(formhashProvider.notifier).update(formhash);
+          // 代理请求注入访问令牌
+          if (options.path.startsWith(_proxyUrl) &&
+              EnvConfig.proxyAuthToken.isNotEmpty) {
+            options.headers[proxyAuthHeader] = EnvConfig.proxyAuthToken;
           }
-          _extractAndUpdateNotice(response.data);
-          _offerServerNotice(ServerNotice.fromResponseBody(response.data));
-          handler.next(response);
-        },
-        onError: (error, handler) {
-          _logRejectedResponse(error);
-          // 错误体里可能携带着官方公告（维护页 / 网关错误页 / 5xx JSON）：
-          // 抽得出原文才升级提示，抽不出则维持原错误与通用文案。
-          final notice = ServerNotice.fromErrorBody(error.response?.data);
-          if (notice != null) {
-            _offerServerNotice(notice);
-            handler.next(
-              DioException(
-                requestOptions: error.requestOptions,
-                response: error.response,
-                type: error.type,
-                // 保留原 message / stackTrace，包装只替换 error 语义，
-                // 不丢可观测性（底层 cause 信息）。
-                message: error.message,
-                stackTrace: error.stackTrace,
-                error: ServerMaintenanceException(notice),
+        }
+
+        handler.next(options);
+      },
+      onResponse: (response, handler) async {
+        if (!_isMediaRequest(response.requestOptions) &&
+            EsaChallengeDetector.isChallengeResponse(response)) {
+          await _handleEsaChallenge(
+            options: response.requestOptions,
+            response: response,
+            onResolve: handler.resolve,
+            onReject: handler.reject,
+          );
+          return;
+        }
+        final formhash = FormhashExtractor.fromApiResponse(response.data);
+        if (formhash != null) {
+          _read(formhashProvider.notifier).update(formhash);
+        }
+        _extractAndUpdateNotice(response.data);
+        _offerServerNotice(ServerNotice.fromResponseBody(response.data));
+        handler.next(response);
+      },
+      onError: (error, handler) async {
+        _logRejectedResponse(error);
+        if (!_isMediaRequest(error.requestOptions) &&
+            EsaChallengeDetector.isChallengeError(error)) {
+          await _handleEsaChallenge(
+            options: error.requestOptions,
+            response: error.response,
+            onResolve: handler.resolve,
+            onReject: handler.reject,
+            originalError: error,
+          );
+          return;
+        }
+        // 错误体里可能携带着官方公告（维护页 / 网关错误页 / 5xx JSON）：
+        // 抽得出原文才升级提示，抽不出则维持原错误与通用文案。
+        final notice = ServerNotice.fromErrorBody(error.response?.data);
+        if (notice != null) {
+          _offerServerNotice(notice);
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              response: error.response,
+              type: error.type,
+              // 保留原 message / stackTrace，包装只替换 error 语义，
+              // 不丢可观测性（底层 cause 信息）。
+              message: error.message,
+              stackTrace: error.stackTrace,
+              error: ServerMaintenanceException(notice),
+            ),
+          );
+          return;
+        }
+        // 无公告可提取的 5xx：把响应体压成一句原因带进错误语义，别让
+        // 「服务器暂时不可用」吞掉 Discuz 的 System Error / 安全校验原文。
+        final status = error.response?.statusCode;
+        if (status != null && status >= 500) {
+          final body = _responseBodyText(error.response?.data);
+          handler.next(
+            DioException(
+              requestOptions: error.requestOptions,
+              response: error.response,
+              type: error.type,
+              message: error.message,
+              stackTrace: error.stackTrace,
+              error: ServerBusyException(
+                statusCode: status,
+                detail: summarizeErrorBody(body),
+                securityRejected: looksLikeDiscuzSecurityReject(body),
               ),
-            );
-            return;
-          }
-          // 无公告可提取的 5xx：把响应体压成一句原因带进错误语义，别让
-          // 「服务器暂时不可用」吞掉 Discuz 的 System Error / 安全校验原文。
-          final status = error.response?.statusCode;
-          if (status != null && status >= 500) {
-            final body = _responseBodyText(error.response?.data);
-            handler.next(
-              DioException(
-                requestOptions: error.requestOptions,
-                response: error.response,
-                type: error.type,
-                message: error.message,
-                stackTrace: error.stackTrace,
-                error: ServerBusyException(
-                  statusCode: status,
-                  detail: summarizeErrorBody(body),
-                  securityRejected: looksLikeDiscuzSecurityReject(body),
-                ),
-              ),
-            );
-            return;
-          }
-          handler.next(error);
-        },
+            ),
+          );
+          return;
+        }
+        handler.next(error);
+      },
+    );
+  }
+
+  Future<void> _handleEsaChallenge({
+    required RequestOptions options,
+    required Response<dynamic>? response,
+    required void Function(Response<dynamic>) onResolve,
+    required void Function(DioException) onReject,
+    DioException? originalError,
+  }) async {
+    final targetUri = _requestUri(options);
+    final alreadyRetried = options.extra['s1EsaRetried'] == true;
+    final isSilent = options.extra['s1Silent'] == true;
+    final canAutoRetry =
+        !alreadyRetried && !isSilent && options.method.toUpperCase() == 'GET';
+
+    if (canAutoRetry) {
+      final verified = await _read(esaVerificationCoordinatorProvider)
+          .requestVerification(targetUri: targetUri);
+      if (verified) {
+        final retryExtra = Map<String, dynamic>.from(options.extra)
+          ..['s1EsaRetried'] = true;
+        final retryHeaders = Map<String, dynamic>.from(options.headers)
+          ..remove('cookie')
+          ..remove('Cookie');
+        final retryOptions = options.copyWith(
+          headers: retryHeaders,
+          extra: retryExtra,
+        );
+        try {
+          final retried = await _dio.fetch<dynamic>(retryOptions);
+          onResolve(retried);
+        } on DioException catch (retryError) {
+          onReject(retryError);
+        }
+        return;
+      }
+    }
+
+    onReject(
+      DioException(
+        requestOptions: options,
+        response: response,
+        type: originalError?.type ?? DioExceptionType.badResponse,
+        message: originalError?.message,
+        stackTrace: originalError?.stackTrace,
+        error: HumanVerificationRequiredException(requestUri: targetUri),
       ),
     );
-    _initialized = true;
   }
 
   static bool _isMediaRequest(RequestOptions options) {
@@ -574,6 +693,7 @@ class S1HttpClient {
   static const Set<String> _diagnosticResponseHeaders = {
     'server',
     'x-powered-by',
+    'x-tengine-error',
     'retry-after',
     'content-type',
     'x-cache',

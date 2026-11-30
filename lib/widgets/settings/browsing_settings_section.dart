@@ -3,10 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/list_density.dart';
+import '../../providers/esa_verification_provider.dart';
 import '../../providers/reading_history_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/s1_haptics.dart';
+import '../../utils/esa_challenge.dart';
+import '../../utils/s1_snack_bar.dart';
 import 'settings_section_header.dart';
 
 class BrowsingSettingsSection extends ConsumerWidget {
@@ -181,6 +184,42 @@ class BrowsingSettingsSection extends ConsumerWidget {
                   borderRadius: S1Shape.small,
                 ),
                 onTap: () => context.push('/hidden-forums'),
+              ),
+            ),
+            Semantics(
+              container: true,
+              child: ListTile(
+                leading: Icon(
+                  Icons.verified_user_outlined,
+                  color: scheme.onSurfaceVariant,
+                ),
+                title: const Text('安全验证'),
+                subtitle: Text(
+                  '手动完成 Stage1st 人机安全验证（页面无法加载时使用）',
+                  style: subtitleStyle,
+                ),
+                trailing: Icon(
+                  Icons.chevron_right,
+                  color: scheme.onSurfaceVariant,
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: S1Shape.small,
+                ),
+                onTap: () async {
+                  S1Haptics.selection();
+                  final verified = await ref
+                      .read(esaVerificationCoordinatorProvider)
+                      .requestVerification(
+                        targetUri: Uri.parse(
+                          EsaChallengeDetector.verificationUrl,
+                        ),
+                        userInitiated: true,
+                      );
+                  if (verified && context.mounted) {
+                    S1SnackBar.show(context, message: '安全验证已通过');
+                  }
+                },
               ),
             ),
             const SizedBox(height: 8),

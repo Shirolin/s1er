@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -29,13 +30,16 @@ import 'screens/dark_room_screen.dart';
 import 'screens/image_viewer_screen.dart';
 import 'screens/user_space_screen.dart';
 import 'screens/pm_conversation_screen.dart';
+import 'services/esa_verification_coordinator.dart';
 import 'services/font_import_service.dart';
 import 'services/frame_timing_service.dart';
 import 'services/talker.dart';
 import 'theme/app_theme.dart';
 import 'theme/s1_text_scaler.dart';
 import 'utils/app_messenger.dart';
+import 'utils/esa_challenge.dart';
 import 'utils/thread_navigation.dart';
+import 'widgets/esa_verification_dialog.dart';
 import 'widgets/s1_bottom_overlay_style.dart';
 import 'widgets/s1_desktop_window_frame.dart';
 import 'widgets/thread_open_intent_scope.dart';
@@ -240,10 +244,15 @@ class S1App extends ConsumerStatefulWidget {
 }
 
 class _S1AppState extends ConsumerState<S1App> with WidgetsBindingObserver {
+  EsaVerificationCoordinator? _esaCoordinator;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final esaCoordinator = ref.read(esaVerificationCoordinatorProvider);
+    esaCoordinator.registerHandler(_handleEsaVerification);
+    _esaCoordinator = esaCoordinator;
     // 掉帧日志带上当前路由：一条 [frame-timing] 告警即可归属到页面，
     // 不必再靠时间戳比对其它日志。路由尚未初始化时退化为 `-`。
     FrameTimingService.instance.routeResolver = () {
@@ -252,8 +261,22 @@ class _S1AppState extends ConsumerState<S1App> with WidgetsBindingObserver {
     };
   }
 
+  Future<List<Cookie>?> _handleEsaVerification(Uri targetUri) async {
+    final navContext = rootNavigatorKey.currentContext;
+    if (navContext == null || !navContext.mounted) return null;
+    final verificationUri =
+        Uri.tryParse(EsaChallengeDetector.verificationUrl) ?? targetUri;
+    return showEsaVerificationDialog(
+      navContext,
+      targetUri: verificationUri,
+      userAgent: S1Constants.mobileUserAgent,
+      isEsaCookieName: EsaChallengeDetector.isEsaCookieName,
+    );
+  }
+
   @override
   void dispose() {
+    _esaCoordinator?.unregisterHandler(_handleEsaVerification);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

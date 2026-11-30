@@ -43,7 +43,7 @@
 | 备份（L1 ZIP） | archive / file_selector / share_plus | ^4.0.9 / ^1.1.0 / ^13.2.0 |
 | 回复插图 | file_selector + pasteboard；默认 Discuz 论坛附件（swfupload → `[attachimg]`）；备选 `p.sda1.dev` 外链 | 有 `[attachimg]` 时网页提交带 `attachnew`；否则 Mobile `sendreply`/`newthread` |
 | 麻将脸表情 | `assets/emoticons/` + packs/list/ATTRIBUTION | 自 s1emoticon Release；无 LICENSE 已声明 |
-| WebView | webview_flutter | ^4.7.0 |
+| WebView | flutter_inappwebview（Android / iOS / macOS / Windows；Web / Linux 条件降级） | ^6.1.5（`flutter_inappwebview_android` 暂走 `dependency_overrides` git fork `Shirolin/flutter_inappwebview@51113eb` 修复 AGP 9 `proguard-android.txt`；上游 1.2.0 正式版发布后移除） |
 | HTML 渲染 | flutter_html | ^3.0.0 |
 | Cookie 管理 | dio_cookie_manager / cookie_jar | ^3.1.1 / ^4.0.8 |
 | 安全存储 | flutter_secure_storage | ^10.x |

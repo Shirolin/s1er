@@ -5,6 +5,16 @@ All notable changes to S1er will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-11-30
+
+### Added
+
+- **阿里云 ESA 人机安全验证闭环**（#63）：
+  - 在 `S1HttpClient` 精准识别阿里云 ESA 人机拦截响应（兼容 HTTP 200 及 403/405/503），对前台 GET 请求自动拉起全局单飞验证并重试一次，POST 写操作与静默请求安全降级为 `HumanVerificationRequiredException` 避免重复提交。
+  - 引入 `flutter_inappwebview`（Android / iOS / macOS / Windows；Web / Linux 条件降级外部浏览器提示）展示内置可见滑块验证页，验证通过后自动读取原生 `HttpOnly` 通行 Cookie（`acw_sc__v3` / `acw_tc` / `cdn_sec_tc`）并合并写入加密 `PersistCookieJar`，不破坏现有登录态。
+  - 在错误页新增「前往验证」主按钮，并在「设置 → 浏览行为」新增常驻「安全验证」入口，支持随时手动唤起验证。
+  - 针对切网/IP 变更场景优化：打开验证页前自动清理 WebView 旧 Host-Only ESA 票据并校验已离开拦截页，防止旧票据秒退或无限重弹。
+
 ## [0.16.1] - 2026-11-25
 
 ### Fixed

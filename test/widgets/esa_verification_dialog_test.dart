@@ -147,7 +147,8 @@ void main() {
       );
     });
 
-    test('仅有 acw_tc / cdn_sec_tc 时即使标题非 Verification 也判定未通过（防止 Android URL 标题误触发循环）',
+    test(
+        '仅有 acw_tc / cdn_sec_tc 时即使标题非 Verification 也判定未通过（防止 Android URL 标题误触发循环）',
         () {
       final cookies = [
         Cookie('acw_tc', 'tc-token'),

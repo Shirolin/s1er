@@ -181,3 +181,12 @@ flutter run -d chrome --dart-define=PROXY_PORT=19081
 ## 论坛接口探测
 
 对真实论坛接口做手动探测时，请控制频率并优先使用游客只读接口；勿对真实账号循环登录或高频写操作。`S1HttpClient` 内置每秒最多 2 个请求的限速，不要绕过。
+
+## 构建提速建议（Windows）
+
+- 项目已在 `windows/CMakeLists.txt` 开启 MSVC `/MP` 多核编译，并在 `android/gradle.properties` 开启 Gradle 并行与构建缓存。
+- 建议将以下目录加入 **Windows Defender 排除项**，可显著降低大量小文件读写时的实时扫描开销：
+  - 本仓库 `build\` 目录
+  - `%USERPROFILE%\.gradle`
+  - `%LOCALAPPDATA%\Pub\Cache`
+- 如需在本地构建 Windows 版，`flutter_inappwebview_windows` 依赖 `nuget.exe`（`winget install Microsoft.NuGet`）。

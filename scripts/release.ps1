@@ -186,10 +186,29 @@ function Step-Build {
     $arts = Get-ArtifactPaths $v
     $apkOut = Join-Path $Root 'build\app\outputs\flutter-apk'
 
-    # 每次打包前强制 clean，防止 Flutter/Gradle 增量缓存导致 APK 内残存旧版本号
+    # 每次打包前强制 clean，防止 Flutter/Gradle 增量缓存导致 APK 内残存旧版本号；
+    # 仅暂存复用 Windows NuGet 静态包目录（build\windows\x64\packages，不含版本信息），
+    # 避免每次发版重复从网络下载 WebView2 / WIL / nlohmann.json。
+    $winPackagesDir = Join-Path $Root 'build\windows\x64\packages'
+    $winPackagesStash = Join-Path $Root '.tmp\win-nuget-packages'
+    $stashedWinPackages = $false
+    if (-not $DryRun -and -not $SkipWindows -and (Test-Path $winPackagesDir)) {
+        if (Test-Path $winPackagesStash) { Remove-Item $winPackagesStash -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $winPackagesStash) | Out-Null
+        Move-Item -Path $winPackagesDir -Destination $winPackagesStash -Force
+        $stashedWinPackages = $true
+    }
+
     Write-Host "[build] Cleaning previous build cache..." -ForegroundColor Cyan
-    Invoke-FlutterBuild @('clean')
-    Invoke-FlutterBuild @('pub', 'get')
+    try {
+        Invoke-FlutterBuild @('clean')
+        Invoke-FlutterBuild @('pub', 'get')
+    } finally {
+        if ($stashedWinPackages -and (Test-Path $winPackagesStash)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $winPackagesDir) | Out-Null
+            Move-Item -Path $winPackagesStash -Destination $winPackagesDir -Force
+        }
+    }
 
     if (-not $SkipApk) {
         # 1) Per-ABI splits (smaller downloads)

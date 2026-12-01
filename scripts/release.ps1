@@ -443,8 +443,25 @@ function Step-Manifest {
     $nameChanged = $json.latest -ne $v.Name
     $json.latest = $v.Name
     $json.publishedAt = $today
-    if ($nameChanged -or [string]::IsNullOrWhiteSpace($json.notes)) {
-        $json.notes = "Beta"
+    if ($nameChanged -or [string]::IsNullOrWhiteSpace($json.notes) -or $json.notes -eq 'Beta') {
+        $resolvedNotes = $null
+        $whatsNewPath = Join-Path $Root 'assets\changelog\whats_new.json'
+        if (Test-Path $whatsNewPath) {
+            try {
+                $wn = [System.IO.File]::ReadAllText($whatsNewPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+                $entry = $wn.entries | Where-Object { $_.version -eq $v.Name } | Select-Object -First 1
+                if ($entry -and $entry.highlights -and $entry.highlights.Count -gt 0) {
+                    $resolvedNotes = ($entry.highlights | ForEach-Object { "- $_" }) -join "`n"
+                }
+            } catch {}
+        }
+        if ([string]::IsNullOrWhiteSpace($resolvedNotes)) {
+            $clNotes = Get-ChangeLogSection $v.Name
+            if (-not [string]::IsNullOrWhiteSpace($clNotes) -and $clNotes -notmatch '^_No changelog entry') {
+                $resolvedNotes = $clNotes
+            }
+        }
+        $json.notes = if (-not [string]::IsNullOrWhiteSpace($resolvedNotes)) { $resolvedNotes } else { 'Beta' }
     }
     $json.channels.github = "https://github.com/$RepoSlug/releases/latest"
     $json.channels.androidApk = $apkUrl

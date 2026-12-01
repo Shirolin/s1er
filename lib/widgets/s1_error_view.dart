@@ -111,10 +111,8 @@ class S1ErrorView extends StatelessWidget {
                 label: const Text('去登录'),
               )
             else if (isHumanVerification) ...[
-              FilledButton.icon(
+              _VerifyActionButton(
                 onPressed: () => _triggerVerification(context, effective),
-                icon: const Icon(Icons.verified_user_outlined),
-                label: const Text('前往验证'),
               ),
               if (onRetry != null) ...[
                 const SizedBox(height: 12),
@@ -220,6 +218,51 @@ class S1ErrorView extends StatelessWidget {
       return effective.message;
     }
     return userFacingError(effective);
+  }
+}
+
+/// 人机验证错误态主按钮：在唤起验证页或等待弹窗排队期间禁用防连点，并呈现进行态。
+class _VerifyActionButton extends StatefulWidget {
+  const _VerifyActionButton({required this.onPressed});
+
+  final Future<void> Function() onPressed;
+
+  @override
+  State<_VerifyActionButton> createState() => _VerifyActionButtonState();
+}
+
+class _VerifyActionButtonState extends State<_VerifyActionButton> {
+  bool _verifying = false;
+
+  Future<void> _handlePressed() async {
+    if (_verifying) return;
+    setState(() => _verifying = true);
+    try {
+      await widget.onPressed();
+    } finally {
+      if (mounted) {
+        setState(() => _verifying = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FilledButton.icon(
+      onPressed: _verifying ? null : _handlePressed,
+      icon: _verifying
+          ? SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: scheme.onSurfaceVariant,
+              ),
+            )
+          : const Icon(Icons.verified_user_outlined),
+      label: Text(_verifying ? '验证中…' : '前往验证'),
+    );
   }
 }
 

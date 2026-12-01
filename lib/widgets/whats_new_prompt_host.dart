@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/app_prompt_coordinator.dart';
 import '../providers/update_check_provider.dart';
 import '../providers/whats_new_provider.dart';
 import 'whats_new_dialog.dart';
@@ -38,16 +39,29 @@ class _WhatsNewPromptHostState extends ConsumerState<WhatsNewPromptHost> {
 
     _showing = true;
     final notifier = ref.read(whatsNewProvider.notifier);
+    final coordinator = ref.read(appPromptCoordinatorProvider);
+    var presented = false;
     try {
-      await showWhatsNewDialog(
-        context,
-        entries: entries,
-        onDismissed: () {
-          unawaited(notifier.markSeenCurrent());
+      await coordinator.runExclusive(
+        priority: AppPromptPriority.whatsNew,
+        action: () async {
+          if (!mounted) return;
+          // 排队醒来后再复核一次升级弹窗是否仍在待展示（兼容未挂载 UpdatePromptHost 的测试场景）。
+          if (ref.read(updateCheckProvider).pendingPrompt != null) return;
+          final currentEntries = ref.read(whatsNewProvider).pendingEntries;
+          if (currentEntries == null || currentEntries.isEmpty) return;
+          presented = true;
+          await showWhatsNewDialog(
+            context,
+            entries: currentEntries,
+            onDismissed: () {
+              unawaited(notifier.markSeenCurrent());
+            },
+          );
         },
       );
     } finally {
-      if (mounted) {
+      if (mounted && presented) {
         notifier.clearPendingEntries();
       }
       _showing = false;

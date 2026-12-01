@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/app_prompt_coordinator.dart';
 import '../utils/esa_challenge.dart';
 import 'http_client.dart';
 import 'talker.dart';
 
 typedef EsaVerificationHandler = Future<List<Cookie>?> Function(Uri targetUri);
+typedef EsaPromptGate = Future<List<Cookie>?> Function({
+  required bool userInitiated,
+  required Future<List<Cookie>?> Function() action,
+});
 
 /// 阿里云 ESA 人机验证全局单飞协调器。
 ///
@@ -14,15 +19,18 @@ typedef EsaVerificationHandler = Future<List<Cookie>?> Function(Uri targetUri);
 class EsaVerificationCoordinator {
   EsaVerificationCoordinator({
     required Future<void> Function(List<Cookie> cookies) onCookiesObtained,
+    EsaPromptGate? promptGate,
     Duration cooldown = const Duration(seconds: 30),
     Duration autoRetriggerGuard = const Duration(seconds: 10),
     DateTime Function()? now,
   })  : _onCookiesObtained = onCookiesObtained,
+        _promptGate = promptGate,
         _cooldown = cooldown,
         _autoRetriggerGuard = autoRetriggerGuard,
         _now = now ?? DateTime.now;
 
   final Future<void> Function(List<Cookie> cookies) _onCookiesObtained;
+  final EsaPromptGate? _promptGate;
   final Duration _cooldown;
   final Duration _autoRetriggerGuard;
   final DateTime Function() _now;
@@ -89,7 +97,11 @@ class EsaVerificationCoordinator {
     final completer = Completer<bool>();
     _inFlight = completer.future;
 
-    _runVerification(handler, targetUri).then(
+    _runVerification(
+      handler,
+      targetUri,
+      userInitiated: userInitiated,
+    ).then(
       completer.complete,
       onError: (Object error, StackTrace stackTrace) {
         talker.handle(error, stackTrace, 'ESA verification unexpected error');
@@ -106,10 +118,17 @@ class EsaVerificationCoordinator {
 
   Future<bool> _runVerification(
     EsaVerificationHandler handler,
-    Uri targetUri,
-  ) async {
+    Uri targetUri, {
+    required bool userInitiated,
+  }) async {
     try {
-      final rawCookies = await handler(targetUri);
+      final gate = _promptGate;
+      final rawCookies = gate != null
+          ? await gate(
+              userInitiated: userInitiated,
+              action: () => handler(targetUri),
+            )
+          : await handler(targetUri);
       if (rawCookies == null || rawCookies.isEmpty) {
         _lastCancelledAt = _now();
         return false;
@@ -138,5 +157,16 @@ final esaVerificationCoordinatorProvider =
   return EsaVerificationCoordinator(
     onCookiesObtained: (cookies) =>
         ref.read(httpClientProvider).mergeEsaCookies(cookies),
+    promptGate: ({
+      required bool userInitiated,
+      required Future<List<Cookie>?> Function() action,
+    }) {
+      return ref.read(appPromptCoordinatorProvider).runExclusive(
+            priority: userInitiated
+                ? AppPromptPriority.userInitiatedVerification
+                : AppPromptPriority.autoVerification,
+            action: action,
+          );
+    },
   );
 });

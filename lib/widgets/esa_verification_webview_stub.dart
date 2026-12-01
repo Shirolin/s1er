@@ -8,8 +8,15 @@ bool get isEsaWebViewSupported => false;
 
 bool get usesPlatformNativeEsaWindow => false;
 
-Future<List<Cookie>?> showPlatformNativeEsaVerification(Uri targetUri) async =>
-    null;
+Future<EsaNativeWindowResult> showPlatformNativeEsaVerification(
+  Uri targetUri, {
+  required bool darkMode,
+}) async =>
+    const EsaNativeWindowResult();
+
+Future<void> bringPlatformNativeEsaToFront() async {}
+
+Future<void> cancelPlatformNativeEsaVerification() async {}
 
 Widget buildEsaVerificationWebView(
   BuildContext context, {
@@ -17,6 +24,7 @@ Widget buildEsaVerificationWebView(
   required String? userAgent,
   required bool Function(String name) isEsaCookieName,
   required void Function(int progress) onProgressChanged,
+  required void Function(EsaWebViewLoadState state) onLoadStateChanged,
   required void Function(List<Cookie> cookies) onVerified,
   required void Function(EsaWebViewActions actions) onActionsReady,
   required VoidCallback onOpenInBrowser,

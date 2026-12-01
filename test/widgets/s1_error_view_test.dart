@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
@@ -240,6 +242,54 @@ void main() {
 
       expect(obtainedCount, 1);
       expect(retried, 1);
+    });
+
+    testWidgets('人机验证按钮在进行中禁用防连点并展示验证中状态', (tester) async {
+      final gate = Completer<List<Cookie>?>();
+      var handlerCalls = 0;
+      var retried = 0;
+      final coordinator = EsaVerificationCoordinator(
+        onCookiesObtained: (_) async {},
+      )..registerHandler((_) {
+          handlerCalls++;
+          return gate.future;
+        });
+
+      final wrapped = DioException(
+        requestOptions: RequestOptions(path: '/2b/api/mobile/index.php'),
+        type: DioExceptionType.badResponse,
+        error: HumanVerificationRequiredException(
+          requestUri: Uri.parse('https://stage1st.com/2b/forum.php?mobile=2'),
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            esaVerificationCoordinatorProvider.overrideWithValue(coordinator),
+          ],
+          child: wrap(
+            S1ErrorView(
+              error: wrapped,
+              onRetry: () => retried++,
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('前往验证'));
+      await tester.pump();
+      expect(find.text('验证中…'), findsOneWidget);
+
+      // 进行中再次点击不得重复触发
+      await tester.tap(find.text('验证中…'), warnIfMissed: false);
+      await tester.pump();
+      expect(handlerCalls, 1);
+
+      gate.complete([Cookie('acw_sc__v3', 'ok')]);
+      await tester.pumpAndSettle();
+      expect(retried, 1);
+      expect(find.text('前往验证'), findsOneWidget);
     });
   });
 }

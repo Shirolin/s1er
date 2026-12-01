@@ -38,6 +38,7 @@ import 'theme/app_theme.dart';
 import 'theme/s1_text_scaler.dart';
 import 'utils/app_messenger.dart';
 import 'utils/esa_challenge.dart';
+import 'utils/s1_snack_bar.dart';
 import 'utils/thread_navigation.dart';
 import 'widgets/esa_verification_dialog.dart';
 import 'widgets/s1_bottom_overlay_style.dart';
@@ -266,11 +267,21 @@ class _S1AppState extends ConsumerState<S1App> with WidgetsBindingObserver {
     if (navContext == null || !navContext.mounted) return null;
     final verificationUri =
         Uri.tryParse(EsaChallengeDetector.verificationUrl) ?? targetUri;
-    return showEsaVerificationDialog(
+    final cookies = await showEsaVerificationDialog(
       navContext,
       targetUri: verificationUri,
       isEsaCookieName: EsaChallengeDetector.isEsaCookieName,
     );
+    if (cookies != null &&
+        EsaChallengeDetector.filterEsaCookies(cookies).isNotEmpty) {
+      S1SnackBar.showMessenger(
+        s1MessengerKey.currentState,
+        message: '安全验证已通过，正在加载内容',
+        feedback: S1SnackBarFeedback.success,
+        duration: const Duration(seconds: 2),
+      );
+    }
+    return cookies;
   }
 
   @override

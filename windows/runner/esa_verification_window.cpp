@@ -1,5 +1,6 @@
 #include "esa_verification_window.h"
 
+#include <dwmapi.h>
 #include <shlobj.h>
 #include <wrl.h>
 
@@ -17,17 +18,36 @@
 #include <string>
 #include <vector>
 
+#include "resource.h"
+
 namespace {
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+
 constexpr wchar_t kWindowClassName[] = L"S1ER_ESA_VERIFY_WINDOW";
-constexpr wchar_t kWindowTitle[] = L"\u5b89\u5168\u9a8c\u8bc1 - Stage1st";
+// Title: Security verification - auto-continues after completing slider.
+constexpr wchar_t kWindowTitle[] =
+    L"\u5b89\u5168\u9a8c\u8bc1 - \u5b8c\u6210\u6ed1\u5757\u540e\u5c06\u81ea"
+    L"\u52a8\u7ee7\u7eed";
 constexpr UINT_PTR kCookieRetryTimerId = 1;
 constexpr UINT_PTR kCloseFallbackTimerId = 2;
+constexpr UINT_PTR kRevealFallbackTimerId = 3;
+constexpr UINT_PTR kVerifiedCloseTimerId = 4;
 constexpr UINT kMsgCloseVerified = WM_APP + 1;
 constexpr int kMaxCookieRetries = 3;
+
+enum class NativeUiState {
+  kLoading,
+  kReady,
+  kVerifying,
+  kVerified,
+  kFailed,
+};
 
 std::wstring Utf8ToWide(const std::string& input) {
   if (input.empty()) return L"";
@@ -196,10 +216,11 @@ class EsaVerificationSession
     : public std::enable_shared_from_this<EsaVerificationSession> {
  public:
   EsaVerificationSession(
-      HWND parent_hwnd, std::wstring target_url,
+      HWND parent_hwnd, std::wstring target_url, bool dark_mode,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result)
       : parent_hwnd_(parent_hwnd),
         target_url_(std::move(target_url)),
+        dark_mode_(dark_mode),
         result_(std::move(result)) {}
 
   ~EsaVerificationSession() { CloseWebView(); }
@@ -207,26 +228,52 @@ class EsaVerificationSession
   bool Start() {
     static bool class_registered = false;
     HINSTANCE instance = GetModuleHandle(nullptr);
+    HICON app_icon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_APP_ICON));
     if (!class_registered) {
       WNDCLASSEXW wc = {};
       wc.cbSize = sizeof(WNDCLASSEXW);
+      wc.style = CS_HREDRAW | CS_VREDRAW;
       wc.lpfnWndProc = WindowProc;
       wc.hInstance = instance;
+      wc.hIcon = app_icon;
+      wc.hIconSm = app_icon;
       wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-      wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+      wc.hbrBackground = nullptr;
       wc.lpszClassName = kWindowClassName;
       if (!RegisterClassExW(&wc) &&
           GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        FinishWithNull();
+        FinishWithError("WEBVIEW2_UNAVAILABLE",
+                        "Failed to register verification window class");
         return false;
       }
       class_registered = true;
     }
 
-    int width = 540;
-    int height = 680;
+    double scale = 1.0;
+    if (HDC screen_dc = GetDC(parent_hwnd_)) {
+      int dpi = GetDeviceCaps(screen_dc, LOGPIXELSX);
+      if (dpi > 0) {
+        scale = static_cast<double>(dpi) / 96.0;
+      }
+      ReleaseDC(parent_hwnd_, screen_dc);
+    }
+
+    int width = static_cast<int>(std::round(480.0 * scale));
+    int height = static_cast<int>(std::round(600.0 * scale));
     int x = CW_USEDEFAULT;
     int y = CW_USEDEFAULT;
+    HMONITOR monitor = parent_hwnd_ && IsWindow(parent_hwnd_)
+                           ? MonitorFromWindow(parent_hwnd_,
+                                               MONITOR_DEFAULTTONEAREST)
+                           : MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = {};
+    mi.cbSize = sizeof(mi);
+    if (monitor && GetMonitorInfoW(monitor, &mi)) {
+      int max_w = (mi.rcWork.right - mi.rcWork.left) - 48;
+      int max_h = (mi.rcWork.bottom - mi.rcWork.top) - 48;
+      if (max_w > 320 && width > max_w) width = max_w;
+      if (max_h > 360 && height > max_h) height = max_h;
+    }
     if (parent_hwnd_ && IsWindow(parent_hwnd_)) {
       RECT parent_rect = {};
       if (GetWindowRect(parent_hwnd_, &parent_rect)) {
@@ -234,6 +281,10 @@ class EsaVerificationSession
         int parent_h = parent_rect.bottom - parent_rect.top;
         x = parent_rect.left + (parent_w - width) / 2;
         y = parent_rect.top + (parent_h - height) / 2;
+        if (mi.rcWork.right > mi.rcWork.left) {
+          x = std::clamp<int>(x, mi.rcWork.left, mi.rcWork.right - width);
+          y = std::clamp<int>(y, mi.rcWork.top, mi.rcWork.bottom - height);
+        }
       }
     }
 
@@ -249,10 +300,12 @@ class EsaVerificationSession
       if (!window_attached_) {
         delete window_ref;
       }
-      FinishWithNull();
+      FinishWithError("WEBVIEW2_UNAVAILABLE",
+                      "Failed to create verification window");
       return false;
     }
 
+    ApplyWindowAppearance(app_icon);
     ShowWindow(hwnd_, SW_SHOWNORMAL);
     UpdateWindow(hwnd_);
     SetForegroundWindow(hwnd_);
@@ -272,7 +325,8 @@ class EsaVerificationSession
                 return S_OK;
               }
               if (FAILED(env_hr) || !env) {
-                self->RequestAsyncCloseNull();
+                self->RequestAsyncCloseUnavailable(
+                    "WebView2 runtime environment creation failed");
                 return S_OK;
               }
               self->environment_ = env;
@@ -287,14 +341,15 @@ class EsaVerificationSession
                       })
                       .Get());
               if (FAILED(ctrl_hr)) {
-                self->RequestAsyncCloseNull();
+                self->RequestAsyncCloseUnavailable(
+                    "WebView2 controller creation failed");
               }
               return S_OK;
             })
             .Get());
 
     if (FAILED(hr)) {
-      RequestAsyncCloseNull();
+      RequestAsyncCloseUnavailable("WebView2 runtime not available");
       return false;
     }
     return true;
@@ -304,6 +359,12 @@ class EsaVerificationSession
     if (hwnd_ && IsWindow(hwnd_) && !closing_) {
       ShowWindow(hwnd_, SW_RESTORE);
       SetForegroundWindow(hwnd_);
+    }
+  }
+
+  void RequestCancel() {
+    if (hwnd_ && IsWindow(hwnd_) && !closing_) {
+      PostMessageW(hwnd_, WM_CLOSE, 0, 0);
     }
   }
 
@@ -317,8 +378,7 @@ class EsaVerificationSession
     ReleaseActiveSession();
     CloseWebView();
     if (hwnd_ && IsWindow(hwnd_)) {
-      KillTimer(hwnd_, kCookieRetryTimerId);
-      KillTimer(hwnd_, kCloseFallbackTimerId);
+      KillAllTimers(hwnd_);
       DestroyWindow(hwnd_);
     }
   }
@@ -326,6 +386,185 @@ class EsaVerificationSession
   static std::shared_ptr<EsaVerificationSession> active_session;
 
  private:
+  void ApplyWindowAppearance(HICON fallback_icon) {
+    if (!hwnd_ || !IsWindow(hwnd_)) return;
+    BOOL use_dark = dark_mode_ ? TRUE : FALSE;
+    DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &use_dark,
+                          sizeof(use_dark));
+
+    // Inherit dynamic runtime icon from parent window if present (e.g., custom
+    // app icon theme), falling back to the embedded IDI_APP_ICON.
+    HICON big_icon = nullptr;
+    HICON small_icon = nullptr;
+    if (parent_hwnd_ && IsWindow(parent_hwnd_)) {
+      big_icon = reinterpret_cast<HICON>(
+          SendMessageW(parent_hwnd_, WM_GETICON, ICON_BIG, 0));
+      small_icon = reinterpret_cast<HICON>(
+          SendMessageW(parent_hwnd_, WM_GETICON, ICON_SMALL, 0));
+    }
+    if (!big_icon) big_icon = fallback_icon;
+    if (!small_icon) small_icon = big_icon;
+    if (big_icon) {
+      SendMessageW(hwnd_, WM_SETICON, ICON_BIG,
+                   reinterpret_cast<LPARAM>(big_icon));
+    }
+    if (small_icon) {
+      SendMessageW(hwnd_, WM_SETICON, ICON_SMALL,
+                   reinterpret_cast<LPARAM>(small_icon));
+    }
+  }
+
+  void SetUiState(NativeUiState next_state, bool show_webview) {
+    ui_state_ = next_state;
+    if (controller_) {
+      controller_->put_IsVisible(show_webview ? TRUE : FALSE);
+    }
+    if (hwnd_ && IsWindow(hwnd_)) {
+      InvalidateRect(hwnd_, nullptr, TRUE);
+    }
+  }
+
+  void PaintStatusCanvas(HWND hwnd) {
+    PAINTSTRUCT ps = {};
+    HDC hdc = BeginPaint(hwnd, &ps);
+    if (!hdc) return;
+
+    RECT rc = {};
+    GetClientRect(hwnd, &rc);
+
+    const COLORREF bg_color =
+        dark_mode_ ? RGB(20, 18, 24) : RGB(243, 237, 247);
+    const COLORREF title_color =
+        dark_mode_ ? RGB(230, 225, 229) : RGB(29, 27, 32);
+    const COLORREF subtitle_color =
+        dark_mode_ ? RGB(202, 196, 208) : RGB(73, 69, 79);
+    const COLORREF accent_color =
+        ui_state_ == NativeUiState::kFailed
+            ? (dark_mode_ ? RGB(242, 184, 181) : RGB(179, 38, 30))
+            : (dark_mode_ ? RGB(208, 188, 255) : RGB(103, 80, 164));
+
+    HBRUSH bg_brush = CreateSolidBrush(bg_color);
+    FillRect(hdc, &rc, bg_brush);
+    DeleteObject(bg_brush);
+
+    const wchar_t* title = L"";
+    const wchar_t* subtitle = L"";
+    switch (ui_state_) {
+      case NativeUiState::kLoading:
+        // Loading verification page.
+        title = L"\u6b63\u5728\u52a0\u8f7d\u5b89\u5168\u9a8c\u8bc1\u2026";
+        subtitle =
+            L"\u8bf7\u7a0d\u5019\uff0c\u9a8c\u8bc1\u9875\u5c31\u7eea\u540e\u5b8c"
+            L"\u6210\u6ed1\u5757\u5373\u53ef";
+        break;
+      case NativeUiState::kVerifying:
+        // Checking verification result.
+        title = L"\u6b63\u5728\u786e\u8ba4\u9a8c\u8bc1\u7ed3\u679c\u2026";
+        subtitle = L"\u8bf7\u7a0d\u5019\uff0c\u5373\u5c06\u81ea\u52a8\u8fd4\u56de";
+        break;
+      case NativeUiState::kVerified:
+        // Verification passed.
+        title = L"\u5b89\u5168\u9a8c\u8bc1\u5df2\u901a\u8fc7";
+        subtitle = L"\u6b63\u5728\u8fd4\u56de\u5ba2\u6237\u7aef\u2026";
+        break;
+      case NativeUiState::kFailed:
+        // Verification page failed to load (press F5 to reload).
+        title = L"\u9a8c\u8bc1\u9875\u9762\u52a0\u8f7d\u5931\u8d25";
+        subtitle =
+            L"\u8bf7\u6309 F5 \u91cd\u65b0\u52a0\u8f7d\uff0c\u6216\u5173\u95ed"
+            L"\u7a97\u53e3\u540e\u91cd\u8bd5";
+        break;
+      case NativeUiState::kReady:
+        EndPaint(hwnd, &ps);
+        return;
+    }
+
+    int dpi = GetDeviceCaps(hdc, LOGPIXELSX);
+    if (dpi <= 0) dpi = 96;
+    const int title_height = -MulDiv(14, dpi, 72);
+    const int sub_height = -MulDiv(10, dpi, 72);
+    const int gap = MulDiv(10, dpi, 96);
+    const int padding_x = MulDiv(28, dpi, 96);
+    const int badge_radius = MulDiv(22, dpi, 96);
+
+    int center_x = (rc.left + rc.right) / 2;
+    int center_y = (rc.top + rc.bottom) / 2;
+
+    // Draw a subtle status circle indicator above the title.
+    int badge_cy = center_y - MulDiv(44, dpi, 96);
+    HBRUSH badge_brush = CreateSolidBrush(accent_color);
+    HPEN badge_pen = CreatePen(PS_SOLID, 1, accent_color);
+    HGDIOBJ old_brush = SelectObject(hdc, badge_brush);
+    HGDIOBJ old_pen = SelectObject(hdc, badge_pen);
+    Ellipse(hdc, center_x - badge_radius, badge_cy - badge_radius,
+            center_x + badge_radius, badge_cy + badge_radius);
+    SelectObject(hdc, old_brush);
+    SelectObject(hdc, old_pen);
+    DeleteObject(badge_brush);
+    DeleteObject(badge_pen);
+
+    SetBkMode(hdc, TRANSPARENT);
+    HFONT badge_font = CreateFontW(
+        -MulDiv(16, dpi, 72), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    if (badge_font) {
+      HGDIOBJ prev = SelectObject(hdc, badge_font);
+      SetTextColor(hdc, bg_color);
+      RECT badge_rc = {center_x - badge_radius, badge_cy - badge_radius,
+                       center_x + badge_radius, badge_cy + badge_radius};
+      const wchar_t* glyph = ui_state_ == NativeUiState::kVerified
+                                 ? L"\u2713"
+                                 : (ui_state_ == NativeUiState::kFailed
+                                        ? L"!"
+                                        : L"\u2022\u2022\u2022");
+      DrawTextW(hdc, glyph, -1, &badge_rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+      SelectObject(hdc, prev);
+      DeleteObject(badge_font);
+    }
+
+    HFONT title_font = CreateFontW(
+        title_height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
+    HFONT sub_font = CreateFontW(
+        sub_height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+        DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
+
+    if (title_font) {
+      HGDIOBJ prev = SelectObject(hdc, title_font);
+      SetTextColor(hdc, title_color);
+      RECT title_rc = {rc.left + padding_x, center_y - MulDiv(6, dpi, 96),
+                       rc.right - padding_x, center_y + MulDiv(30, dpi, 96)};
+      DrawTextW(hdc, title, -1, &title_rc,
+                DT_CENTER | DT_TOP | DT_WORDBREAK);
+      SelectObject(hdc, prev);
+      DeleteObject(title_font);
+    }
+
+    if (sub_font) {
+      HGDIOBJ prev = SelectObject(hdc, sub_font);
+      SetTextColor(hdc, subtitle_color);
+      RECT sub_rc = {rc.left + padding_x, center_y + MulDiv(24, dpi, 96) + gap,
+                     rc.right - padding_x, rc.bottom - padding_x};
+      DrawTextW(hdc, subtitle, -1, &sub_rc,
+                DT_CENTER | DT_TOP | DT_WORDBREAK);
+      SelectObject(hdc, prev);
+      DeleteObject(sub_font);
+    }
+
+    EndPaint(hwnd, &ps);
+  }
+
+  static void KillAllTimers(HWND hwnd) {
+    KillTimer(hwnd, kCookieRetryTimerId);
+    KillTimer(hwnd, kCloseFallbackTimerId);
+    KillTimer(hwnd, kRevealFallbackTimerId);
+    KillTimer(hwnd, kVerifiedCloseTimerId);
+  }
+
   void ReleaseActiveSession() {
     if (active_session.get() == this) {
       active_session.reset();
@@ -345,21 +584,23 @@ class EsaVerificationSession
   void OnControllerCreated(HRESULT hr, ICoreWebView2Controller* controller) {
     if (finished_ || closing_ || !hwnd_ || !IsWindow(hwnd_)) return;
     if (FAILED(hr) || !controller) {
-      RequestAsyncCloseNull();
+      RequestAsyncCloseUnavailable("WebView2 controller initialization failed");
       return;
     }
 
     controller_ = controller;
     controller_->get_CoreWebView2(&webview_);
     if (!webview_) {
-      RequestAsyncCloseNull();
+      RequestAsyncCloseUnavailable("CoreWebView2 instance unavailable");
       return;
     }
 
     RECT bounds = {};
     GetClientRect(hwnd_, &bounds);
     controller_->put_Bounds(bounds);
-    controller_->put_IsVisible(TRUE);
+    // Keep WebView hidden while loading the initial ESA page so the user sees
+    // the themed native status canvas instead of a stark white flash.
+    controller_->put_IsVisible(FALSE);
 
     ComPtr<ICoreWebView2Settings> settings;
     if (SUCCEEDED(webview_->get_Settings(&settings)) && settings) {
@@ -375,24 +616,42 @@ class EsaVerificationSession
       webview2->get_CookieManager(&cookie_manager_);
     }
 
+    std::weak_ptr<EsaVerificationSession> weak_self = shared_from_this();
     EventRegistrationToken nav_start_token = {};
     webview_->add_NavigationStarting(
         Callback<ICoreWebView2NavigationStartingEventHandler>(
-            [](ICoreWebView2*,
-               ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            [weak_self](
+                ICoreWebView2*,
+                ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
               LPWSTR uri = nullptr;
+              bool allowed = false;
               if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
-                if (!IsAllowedNavigationUrl(std::wstring(uri))) {
+                allowed = IsAllowedNavigationUrl(std::wstring(uri));
+                if (!allowed) {
                   args->put_Cancel(TRUE);
                 }
                 CoTaskMemFree(uri);
+              }
+              if (!allowed) return S_OK;
+
+              auto self = weak_self.lock();
+              if (!self || self->finished_ || self->closing_ ||
+                  self->verified_pending_) {
+                return S_OK;
+              }
+              if (self->challenge_page_loaded_) {
+                // Slider just completed and ESA initiated a post-pass reload:
+                // mask the WebView immediately so the mobile forum webpage
+                // never flashes, and preemptively read the clearance cookie.
+                self->SetUiState(NativeUiState::kVerifying, false);
+                self->retry_count_ = 0;
+                self->ReadAndSubmitCookies(true);
               }
               return S_OK;
             })
             .Get(),
         &nav_start_token);
 
-    std::weak_ptr<EsaVerificationSession> weak_self = shared_from_this();
     EventRegistrationToken nav_done_token = {};
     webview_->add_NavigationCompleted(
         Callback<ICoreWebView2NavigationCompletedEventHandler>(
@@ -400,13 +659,30 @@ class EsaVerificationSession
                 ICoreWebView2*,
                 ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
               auto self = weak_self.lock();
-              if (!self || self->finished_ || self->closing_) return S_OK;
+              if (!self || self->finished_ || self->closing_ ||
+                  self->verified_pending_) {
+                return S_OK;
+              }
+              if (self->hwnd_ && IsWindow(self->hwnd_)) {
+                KillTimer(self->hwnd_, kRevealFallbackTimerId);
+              }
               BOOL success = FALSE;
               args->get_IsSuccess(&success);
-              if (success) {
-                self->retry_count_ = 0;
-                self->CheckIfVerificationPassed();
+              if (!success) {
+                COREWEBVIEW2_WEB_ERROR_STATUS err_status =
+                    COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+                args->get_WebErrorStatus(&err_status);
+                if (err_status ==
+                        COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED ||
+                    err_status ==
+                        COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED) {
+                  return S_OK;
+                }
+                self->SetUiState(NativeUiState::kFailed, false);
+                return S_OK;
               }
+              self->retry_count_ = 0;
+              self->CheckIfVerificationPassed();
               return S_OK;
             })
             .Get(),
@@ -418,62 +694,110 @@ class EsaVerificationSession
       cookie_manager_->DeleteAllCookies();
     }
 
+    if (hwnd_ && IsWindow(hwnd_)) {
+      // Safety fallback: reveal WebView even if subresources delay
+      // NavigationCompleted so the slider is never stuck hidden.
+      SetTimer(hwnd_, kRevealFallbackTimerId, 2500, nullptr);
+    }
+    webview_->Navigate(target_url_.c_str());
+  }
+
+  void ReloadTarget() {
+    if (finished_ || closing_ || verified_pending_ || !webview_) return;
+    challenge_page_loaded_ = false;
+    SetUiState(NativeUiState::kLoading, false);
+    if (hwnd_ && IsWindow(hwnd_)) {
+      SetTimer(hwnd_, kRevealFallbackTimerId, 2500, nullptr);
+    }
     webview_->Navigate(target_url_.c_str());
   }
 
   void CheckIfVerificationPassed() {
-    if (finished_ || closing_ || !webview_ || !cookie_manager_) return;
+    if (finished_ || closing_ || verified_pending_ || !webview_ ||
+        !cookie_manager_) {
+      return;
+    }
 
     auto self = shared_from_this();
     webview_->ExecuteScript(
         L"typeof window._waf_is_mobile !== 'undefined'",
         Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
             [self](HRESULT hr, LPCWSTR result_json) -> HRESULT {
-              if (self->finished_ || self->closing_) return S_OK;
-              if (FAILED(hr) || !result_json) return S_OK;
-              std::wstring res(result_json);
-              if (res == L"true") {
+              if (self->finished_ || self->closing_ ||
+                  self->verified_pending_) {
                 return S_OK;
               }
-              self->ReadAndSubmitCookies();
+              if (SUCCEEDED(hr) && result_json &&
+                  std::wstring(result_json) == L"true") {
+                self->challenge_page_loaded_ = true;
+                self->SetUiState(NativeUiState::kReady, true);
+                return S_OK;
+              }
+              self->ReadAndSubmitCookies(false);
               return S_OK;
             })
             .Get());
   }
 
-  void ReadAndSubmitCookies() {
-    if (finished_ || closing_ || !cookie_manager_) return;
+  void ReadAndSubmitCookies(bool preemptive) {
+    if (finished_ || closing_ || verified_pending_ || !cookie_manager_) return;
 
     auto self = shared_from_this();
     cookie_manager_->GetCookies(
         L"https://stage1st.com/2b/",
         Callback<ICoreWebView2GetCookiesCompletedHandler>(
-            [self](HRESULT hr, ICoreWebView2CookieList* list) -> HRESULT {
-              if (self->finished_) return S_OK;
+            [self, preemptive](HRESULT hr,
+                               ICoreWebView2CookieList* list) -> HRESULT {
+              if (self->finished_ || self->verified_pending_) return S_OK;
               if (FAILED(hr) || !list) {
-                if (!self->closing_) self->ScheduleRetry();
+                if (!self->closing_) self->ScheduleRetry(preemptive);
                 return S_OK;
               }
 
               bool has_clearance = false;
               auto out = ExtractEsaCookies(list, &has_clearance);
               if (has_clearance && !out.empty()) {
-                self->FinishWithCookies(std::move(out));
-                if (self->hwnd_ && IsWindow(self->hwnd_)) {
-                  PostMessageW(self->hwnd_, kMsgCloseVerified, 0, 0);
-                }
+                self->BeginVerifiedTransition(std::move(out));
               } else if (!self->closing_) {
-                self->ScheduleRetry();
+                if (!self->ScheduleRetry(preemptive) && !preemptive) {
+                  // Exhausted retries without clearance cookie: show the page
+                  // so the user is never stranded on a hidden WebView.
+                  self->SetUiState(NativeUiState::kReady, true);
+                }
               }
               return S_OK;
             })
             .Get());
   }
 
+  void BeginVerifiedTransition(flutter::EncodableList cookies) {
+    if (finished_ || verified_pending_) return;
+    verified_pending_ = true;
+    pending_verified_cookies_ = std::move(cookies);
+    if (webview_) {
+      webview_->Stop();
+    }
+    SetUiState(NativeUiState::kVerified, false);
+    if (hwnd_ && IsWindow(hwnd_)) {
+      KillTimer(hwnd_, kCookieRetryTimerId);
+      KillTimer(hwnd_, kRevealFallbackTimerId);
+      SetTimer(hwnd_, kVerifiedCloseTimerId, 260, nullptr);
+    } else {
+      FinishWithCookies(std::move(pending_verified_cookies_));
+    }
+  }
+
   // On manual close (WM_CLOSE), hide immediately for snappy UX and perform one
   // final async cookie check so a user who closes right after sliding still
   // keeps their newly issued acw_sc__* clearance cookie.
   void HandleManualClose(HWND hwnd) {
+    if (verified_pending_) {
+      KillAllTimers(hwnd);
+      FinishWithCookies(std::move(pending_verified_cookies_));
+      CloseWebView();
+      DestroyWindow(hwnd);
+      return;
+    }
     if (finished_ || closing_ || !cookie_manager_) {
       FinishWithNull();
       CloseWebView();
@@ -484,6 +808,7 @@ class EsaVerificationSession
     closing_ = true;
     ReleaseActiveSession();
     KillTimer(hwnd, kCookieRetryTimerId);
+    KillTimer(hwnd, kRevealFallbackTimerId);
     ShowWindow(hwnd, SW_HIDE);
     SetTimer(hwnd, kCloseFallbackTimerId, 500, nullptr);
 
@@ -515,11 +840,16 @@ class EsaVerificationSession
     }
   }
 
-  void ScheduleRetry() {
-    if (finished_ || closing_ || !hwnd_ || !IsWindow(hwnd_)) return;
-    if (retry_count_ >= kMaxCookieRetries) return;
+  bool ScheduleRetry(bool preemptive) {
+    if (finished_ || closing_ || verified_pending_ || !hwnd_ ||
+        !IsWindow(hwnd_)) {
+      return false;
+    }
+    if (retry_count_ >= kMaxCookieRetries) return false;
     retry_count_++;
-    SetTimer(hwnd_, kCookieRetryTimerId, 300, nullptr);
+    retry_preemptive_ = preemptive;
+    SetTimer(hwnd_, kCookieRetryTimerId, preemptive ? 120 : 300, nullptr);
+    return true;
   }
 
   void FinishWithCookies(flutter::EncodableList cookies) {
@@ -542,8 +872,18 @@ class EsaVerificationSession
     }
   }
 
-  void RequestAsyncCloseNull() {
-    FinishWithNull();
+  void FinishWithError(const std::string& code, const std::string& message) {
+    if (finished_) return;
+    finished_ = true;
+    ReleaseActiveSession();
+    if (result_) {
+      result_->Error(code, message);
+      result_.reset();
+    }
+  }
+
+  void RequestAsyncCloseUnavailable(const std::string& message) {
+    FinishWithError("WEBVIEW2_UNAVAILABLE", message);
     if (hwnd_ && IsWindow(hwnd_)) {
       PostMessageW(hwnd_, kMsgCloseVerified, 0, 0);
     }
@@ -569,17 +909,48 @@ class EsaVerificationSession
     if (holder && *holder) {
       auto self = *holder;
       switch (message) {
+        case WM_ERASEBKGND:
+          return 1;
+        case WM_PAINT:
+          self->PaintStatusCanvas(hwnd);
+          return 0;
+        case WM_KEYDOWN:
+          if (wparam == VK_F5 && self->ui_state_ == NativeUiState::kFailed) {
+            self->ReloadTarget();
+            return 0;
+          }
+          break;
         case WM_SIZE:
           if (self->controller_) {
             RECT bounds = {};
             GetClientRect(hwnd, &bounds);
             self->controller_->put_Bounds(bounds);
           }
+          InvalidateRect(hwnd, nullptr, FALSE);
           return 0;
         case WM_TIMER:
           if (wparam == kCookieRetryTimerId) {
             KillTimer(hwnd, kCookieRetryTimerId);
-            self->CheckIfVerificationPassed();
+            if (self->retry_preemptive_) {
+              self->ReadAndSubmitCookies(true);
+            } else {
+              self->CheckIfVerificationPassed();
+            }
+            return 0;
+          }
+          if (wparam == kRevealFallbackTimerId) {
+            KillTimer(hwnd, kRevealFallbackTimerId);
+            if (self->ui_state_ == NativeUiState::kLoading &&
+                !self->verified_pending_ && !self->closing_) {
+              self->SetUiState(NativeUiState::kReady, true);
+            }
+            return 0;
+          }
+          if (wparam == kVerifiedCloseTimerId) {
+            KillTimer(hwnd, kVerifiedCloseTimerId);
+            self->FinishWithCookies(std::move(self->pending_verified_cookies_));
+            self->CloseWebView();
+            DestroyWindow(hwnd);
             return 0;
           }
           if (wparam == kCloseFallbackTimerId) {
@@ -594,8 +965,7 @@ class EsaVerificationSession
           self->HandleManualClose(hwnd);
           return 0;
         case kMsgCloseVerified:
-          KillTimer(hwnd, kCookieRetryTimerId);
-          KillTimer(hwnd, kCloseFallbackTimerId);
+          KillAllTimers(hwnd);
           self->FinishWithNull();
           self->CloseWebView();
           DestroyWindow(hwnd);
@@ -614,12 +984,18 @@ class EsaVerificationSession
   HWND parent_hwnd_ = nullptr;
   HWND hwnd_ = nullptr;
   std::wstring target_url_;
+  bool dark_mode_ = false;
+  NativeUiState ui_state_ = NativeUiState::kLoading;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result_;
   ComPtr<ICoreWebView2Environment> environment_;
   ComPtr<ICoreWebView2Controller> controller_;
   ComPtr<ICoreWebView2> webview_;
   ComPtr<ICoreWebView2CookieManager> cookie_manager_;
+  flutter::EncodableList pending_verified_cookies_;
   bool window_attached_ = false;
+  bool challenge_page_loaded_ = false;
+  bool verified_pending_ = false;
+  bool retry_preemptive_ = false;
   bool finished_ = false;
   bool closing_ = false;
   int retry_count_ = 0;
@@ -642,12 +1018,27 @@ RegisterEsaVerificationChannel(flutter::BinaryMessenger* messenger,
           const flutter::MethodCall<flutter::EncodableValue>& call,
           std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
               result) {
+        if (call.method_name() == "bringToFront") {
+          if (EsaVerificationSession::active_session) {
+            EsaVerificationSession::active_session->BringToFront();
+          }
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "cancel") {
+          if (EsaVerificationSession::active_session) {
+            EsaVerificationSession::active_session->RequestCancel();
+          }
+          result->Success();
+          return;
+        }
         if (call.method_name() != "verify") {
           result->NotImplemented();
           return;
         }
 
         std::string url = "https://stage1st.com/2b/forum.php?mobile=2";
+        bool dark_mode = false;
         if (const auto* args =
                 std::get_if<flutter::EncodableMap>(call.arguments())) {
           auto it = args->find(flutter::EncodableValue("url"));
@@ -656,6 +1047,12 @@ RegisterEsaVerificationChannel(flutter::BinaryMessenger* messenger,
               if (!url_str->empty()) {
                 url = *url_str;
               }
+            }
+          }
+          auto dark_it = args->find(flutter::EncodableValue("darkMode"));
+          if (dark_it != args->end()) {
+            if (const auto* dark_val = std::get_if<bool>(&dark_it->second)) {
+              dark_mode = *dark_val;
             }
           }
         }
@@ -667,7 +1064,7 @@ RegisterEsaVerificationChannel(flutter::BinaryMessenger* messenger,
         }
 
         auto session = std::make_shared<EsaVerificationSession>(
-            parent_hwnd, Utf8ToWide(url), std::move(result));
+            parent_hwnd, Utf8ToWide(url), dark_mode, std::move(result));
         EsaVerificationSession::active_session = session;
         if (!session->Start()) {
           if (EsaVerificationSession::active_session == session) {

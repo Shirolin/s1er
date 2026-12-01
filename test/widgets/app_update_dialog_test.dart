@@ -103,6 +103,74 @@ void main() {
     expect(find.text('立即更新'), findsNothing);
   });
 
+  testWidgets('initial state with in-app update exposes 浏览器下载 directly',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      final opened = <Uri>[];
+      final manifest = manifestWith(
+        androidNetdisk: 'https://pan.baidu.com/s/xxxx',
+        netdiskHint: '提取码：xy12',
+      );
+      final evaluation = evaluationFor(
+        manifest,
+        canInApp: true,
+        downloadUrl:
+            'https://github.com/Shirolin/s1er/releases/download/v2/app.zip',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: wrapWithAppTheme(
+            Builder(
+              builder: (context) {
+                return Scaffold(
+                  body: FilledButton(
+                    onPressed: () {
+                      showAppUpdateDialog(
+                        context,
+                        evaluation: evaluation,
+                        onPromptInteracted: ({targetVersion}) {},
+                        onIgnoreVersion: (_) {},
+                        launchUrlFn: (
+                          uri, {
+                          mode = LaunchMode.platformDefault,
+                        }) async {
+                          opened.add(uri);
+                          return true;
+                        },
+                      );
+                    },
+                    child: const Text('open'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('立即更新'), findsOneWidget);
+      expect(find.text('其他下载方式'), findsOneWidget);
+      expect(find.text('浏览器下载'), findsOneWidget);
+      expect(find.text('网盘下载'), findsOneWidget);
+
+      await tester.tap(find.text('浏览器下载'));
+      await tester.pumpAndSettle();
+
+      expect(opened, hasLength(1));
+      expect(
+        opened.single.toString(),
+        'https://github.com/Shirolin/s1er/releases/download/v2/app.zip',
+      );
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('failed download elevates netdisk as primary CTA',
       (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

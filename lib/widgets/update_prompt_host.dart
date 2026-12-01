@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/app_prompt_coordinator.dart';
 import '../providers/update_check_provider.dart';
 import 'app_update_dialog.dart';
 
-/// 消费 [updateCheckProvider] 的 pendingPrompt，在有 Navigator 的 context 下弹窗。
+/// 消费 [updateCheckProvider] 的 pendingPrompt，经 [AppPromptCoordinator] 排队后弹窗。
 class UpdatePromptHost extends ConsumerStatefulWidget {
   const UpdatePromptHost({super.key, required this.child});
 
@@ -29,12 +30,21 @@ class _UpdatePromptHostState extends ConsumerState<UpdatePromptHost> {
           return;
         }
         final notifier = ref.read(updateCheckProvider.notifier);
+        final coordinator = ref.read(appPromptCoordinatorProvider);
         try {
-          await showAppUpdateDialog(
-            context,
-            evaluation: prompt,
-            onPromptInteracted: notifier.markPromptInteracted,
-            onIgnoreVersion: notifier.ignoreVersion,
+          await coordinator.runExclusive(
+            priority: AppPromptPriority.appUpdate,
+            action: () async {
+              if (!mounted) return;
+              final latestPrompt = ref.read(updateCheckProvider).pendingPrompt;
+              if (latestPrompt == null) return;
+              await showAppUpdateDialog(
+                context,
+                evaluation: latestPrompt,
+                onPromptInteracted: notifier.markPromptInteracted,
+                onIgnoreVersion: notifier.ignoreVersion,
+              );
+            },
           );
         } finally {
           if (mounted) {

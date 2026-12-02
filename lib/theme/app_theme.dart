@@ -339,39 +339,125 @@ abstract class S1Alpha {
   static const controlBar = 0.92;
 }
 
+/// 单个内置主题配色预设。
+class S1ThemeColorPreset {
+  const S1ThemeColorPreset({
+    required this.key,
+    required this.label,
+    required this.seedColor,
+    this.variant = DynamicSchemeVariant.tonalSpot,
+  });
+
+  final String key;
+  final String label;
+  final Color seedColor;
+  final DynamicSchemeVariant variant;
+}
+
 class AppTheme {
   static const defaultThemeColorKey = 'sand';
 
-  /// 预设种子色；经 [ColorScheme.fromSeed] 展开（非手写完整 ColorScheme）。
+  /// 内置主题配色预设（按 HCT 色相环均匀分布，共 8 套，适配 4×2 网格）。
   ///
-  /// - [blue] / [sand]：对齐 Material 文档 Reply 示意（左冷蓝观感 / 右官方默认）
+  /// 经 [ColorScheme.fromSeed] 展开（非手写完整 ColorScheme）：
+  /// - [sand] / [blue]：对齐 Material 文档 Reply 示意（官方暖沙 / 冷蓝）
   /// - [purple]：M3 baseline
-  /// - 其余：产品自选补充色相
+  /// - [coral] / [mint]：填补红橙与青绿两个最大色相空档，避免同色相撞脸
+  /// - [slate]：[DynamicSchemeVariant.neutral] 极低饱和石板灰，纯阅读友好
   ///
   /// 历史 key：`indigo` → `rose`，`orange` → `sand`。
+  static const List<S1ThemeColorPreset> themePresets = [
+    S1ThemeColorPreset(
+      key: 'sand',
+      label: '暖沙',
+      seedColor: Color(0xFF825500),
+    ),
+    S1ThemeColorPreset(
+      key: 'coral',
+      label: '赤陶',
+      seedColor: Color(0xFFB8432E),
+    ),
+    S1ThemeColorPreset(
+      key: 'rose',
+      label: '雾玫',
+      seedColor: Color(0xFF8C4A60),
+    ),
+    S1ThemeColorPreset(
+      key: 'purple',
+      label: '雾紫',
+      seedColor: Color(0xFF6750A4),
+    ),
+    S1ThemeColorPreset(
+      key: 'blue',
+      label: '冷蓝',
+      seedColor: Color(0xFF00639B),
+    ),
+    S1ThemeColorPreset(
+      key: 'mint',
+      label: '薄荷',
+      seedColor: Color(0xFF006A6A),
+    ),
+    S1ThemeColorPreset(
+      key: 'sage',
+      label: '苔绿',
+      seedColor: Color(0xFF4A6741),
+    ),
+    S1ThemeColorPreset(
+      key: 'slate',
+      label: '烟灰',
+      seedColor: Color(0xFF5C6470),
+      variant: DynamicSchemeVariant.neutral,
+    ),
+  ];
+
+  /// 预设种子色映射（与 [themePresets] 保持同步）。
   static const Map<String, Color> themeSeeds = {
-    // 文档左图「动态主题」冷蓝观感的静态近似（动态取色本身无固定种子）。
-    'blue': Color(0xFF00639B),
-    // Reply 官方默认 Primary / Theme Builder 种子（文档右图暖沙）。
     'sand': Color(0xFF825500),
-    'purple': Color(0xFF6750A4),
-    'sage': Color(0xFF4A6741),
+    'coral': Color(0xFFB8432E),
     'rose': Color(0xFF8C4A60),
+    'purple': Color(0xFF6750A4),
+    'blue': Color(0xFF00639B),
+    'mint': Color(0xFF006A6A),
+    'sage': Color(0xFF4A6741),
+    'slate': Color(0xFF5C6470),
   };
+
+  static final Map<String, S1ThemeColorPreset> _presetsByKey = {
+    for (final preset in themePresets) preset.key: preset,
+  };
+
+  static final Map<(String, Brightness), ColorScheme> _schemeCache = {};
 
   static String normalizeThemeColorKey(String? key) {
     if (key == 'indigo') return 'rose';
     if (key == 'orange') return 'sand';
-    return themeSeeds.containsKey(key) ? key! : defaultThemeColorKey;
+    return _presetsByKey.containsKey(key) ? key! : defaultThemeColorKey;
+  }
+
+  static S1ThemeColorPreset presetFor(String? key) =>
+      _presetsByKey[normalizeThemeColorKey(key)]!;
+
+  static ColorScheme colorSchemeFor(
+    String themeColorKey,
+    Brightness brightness,
+  ) {
+    final normalizedKey = normalizeThemeColorKey(themeColorKey);
+    return _schemeCache.putIfAbsent((normalizedKey, brightness), () {
+      final preset = _presetsByKey[normalizedKey]!;
+      return ColorScheme.fromSeed(
+        seedColor: preset.seedColor,
+        brightness: brightness,
+        dynamicSchemeVariant: preset.variant,
+      );
+    });
   }
 
   static ThemeData lightTheme(
     String themeColorKey, {
     String? customFontFamily,
   }) {
-    final seedColor = themeSeeds[normalizeThemeColorKey(themeColorKey)]!;
     return fromColorScheme(
-      ColorScheme.fromSeed(seedColor: seedColor, brightness: Brightness.light),
+      colorSchemeFor(themeColorKey, Brightness.light),
       customFontFamily: customFontFamily,
     );
   }
@@ -380,9 +466,8 @@ class AppTheme {
     String themeColorKey, {
     String? customFontFamily,
   }) {
-    final seedColor = themeSeeds[normalizeThemeColorKey(themeColorKey)]!;
     return fromColorScheme(
-      ColorScheme.fromSeed(seedColor: seedColor, brightness: Brightness.dark),
+      colorSchemeFor(themeColorKey, Brightness.dark),
       customFontFamily: customFontFamily,
     );
   }

@@ -60,13 +60,86 @@ void main() {
       expect(theme.tabBarTheme.unselectedLabelColor, scheme.onSurfaceVariant);
     });
 
-    test('themeSeeds contains all expected keys', () {
+    test('themePresets and themeSeeds contain all 8 presets in order', () {
+      const expectedOrder = [
+        'sand',
+        'coral',
+        'rose',
+        'purple',
+        'blue',
+        'mint',
+        'sage',
+        'slate',
+      ];
       expect(
-        AppTheme.themeSeeds.keys,
-        containsAll(['blue', 'sand', 'purple', 'sage', 'rose']),
+        AppTheme.themePresets.map((p) => p.key).toList(),
+        expectedOrder,
       );
+      expect(AppTheme.themeSeeds.keys.toList(), expectedOrder);
+      expect(
+        AppTheme.themePresets.map((p) => p.label).toSet().length,
+        expectedOrder.length,
+      );
+      for (final preset in AppTheme.themePresets) {
+        expect(preset.label, isNotEmpty);
+        expect(AppTheme.themeSeeds[preset.key], preset.seedColor);
+        expect(AppTheme.presetFor(preset.key), preset);
+      }
       expect(AppTheme.themeSeeds['blue'], const Color(0xFF00639B));
       expect(AppTheme.themeSeeds['sand'], const Color(0xFF825500));
+      expect(AppTheme.presetFor('slate').variant, DynamicSchemeVariant.neutral);
+    });
+
+    test('all presets maintain surface hierarchy and WCAG AA contrast', () {
+      double contrastRatio(Color a, Color b) {
+        final la = a.computeLuminance();
+        final lb = b.computeLuminance();
+        final lighter = la > lb ? la : lb;
+        final darker = la > lb ? lb : la;
+        return (lighter + 0.05) / (darker + 0.05);
+      }
+
+      for (final preset in AppTheme.themePresets) {
+        for (final brightness in Brightness.values) {
+          final scheme = AppTheme.colorSchemeFor(preset.key, brightness);
+          final page = S1Surface.page(scheme);
+          final card = S1Surface.card(scheme);
+          final reading = S1Surface.reading(scheme);
+
+          if (brightness == Brightness.light) {
+            expect(
+              card.computeLuminance(),
+              greaterThan(page.computeLuminance()),
+              reason: '${preset.key} light card should be lighter than page',
+            );
+          } else {
+            expect(
+              card.computeLuminance(),
+              greaterThan(page.computeLuminance()),
+              reason: '${preset.key} dark card should be lighter than page',
+            );
+          }
+
+          expect(
+            contrastRatio(scheme.onPrimary, scheme.primary),
+            greaterThanOrEqualTo(4.5),
+            reason: '${preset.key} $brightness primary contrast',
+          );
+          expect(
+            contrastRatio(scheme.onSurface, reading),
+            greaterThanOrEqualTo(4.5),
+            reason: '${preset.key} $brightness reading surface contrast',
+          );
+        }
+      }
+
+      // 烟灰使用 neutral 变体，与默认 tonalSpot 的主色应有所区分。
+      final slateNeutral = AppTheme.colorSchemeFor('slate', Brightness.light);
+      final slateTonalSpot = ColorScheme.fromSeed(
+        seedColor: AppTheme.presetFor('slate').seedColor,
+        brightness: Brightness.light,
+      );
+      expect(slateNeutral.primary, isNot(slateTonalSpot.primary));
     });
 
     test('surface hierarchy matches Reply canvas / content / chrome', () {

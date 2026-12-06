@@ -34,7 +34,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('renders all 8 presets without overflow on compact and wide widths',
+    testWidgets(
+        'renders all 8 presets without overflow on compact and wide widths',
         (tester) async {
       for (final size in const [
         Size(320, 800),
@@ -57,7 +58,8 @@ void main() {
       }
     });
 
-    testWidgets('invokes onChanged and exposes semantics & >=48dp touch targets',
+    testWidgets(
+        'invokes onChanged and exposes semantics & >=48dp touch targets',
         (tester) async {
       String? picked;
       await pumpPicker(

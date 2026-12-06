@@ -35,7 +35,8 @@ class ThemeColorPicker extends StatelessWidget {
                   Expanded(
                     child: _ThemeColorOption(
                       preset: presets[row * _columns + col],
-                      isSelected: selectedKey == presets[row * _columns + col].key,
+                      isSelected:
+                          selectedKey == presets[row * _columns + col].key,
                       scheme: scheme,
                       textTheme: textTheme,
                       onTap: onChanged != null
@@ -104,9 +105,8 @@ class _ThemeColorOption extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: textTheme.labelMedium?.copyWith(
-                      color: isSelected
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant,
+                      color:
+                          isSelected ? scheme.primary : scheme.onSurfaceVariant,
                       fontWeight: isSelected ? FontWeight.bold : null,
                     ),
                   ),

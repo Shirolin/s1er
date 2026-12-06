@@ -5,6 +5,20 @@ All notable changes to S1er will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-06
+
+### Added
+
+- **扩展至 8 套内置主题配色**（#65）：在原有暖沙、雾玫、雾紫、冷蓝、苔绿基础上新增**赤陶**、**薄荷**与极低饱和阅读向**烟灰**（`DynamicSchemeVariant.neutral`），按 HCT 色相环均匀分布，并缓存 `ColorScheme` 实例减少重复计算。
+
+### Changed
+
+- **主题配色选择器重构**（#65）：设置页主题选择器改版为 4×2 网格布局与三色切分色盘圆片预览，直观呈现对应明暗主题的主色、强调与容器色阶及选中指示。
+
+### Fixed
+
+- **发版清单更新说明同步**：`release.ps1 manifest` 改为优先从 `whats_new.json` / `CHANGELOG.md` 自动提取当前版本更新说明写入 `latest.json`。
+
 ## [0.17.2] - 2026-12-01
 
 ### Fixed

@@ -5,6 +5,12 @@ All notable changes to S1er will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.1] - 2026-12-23
+
+### Fixed
+
+- **发帖与回帖表情显示为 BBCode**（#66）：本地麻将脸资源缺失时改走现行论坛静态路径 `https://stage1st.com/2b/static/image/smiley/`；拒绝把 ESA 人机验证 HTML 或空响应当作图片写入缓存；表情面板在本地资源无法读取时提示重新解压完整安装包。Windows 发版构建会按 `manifest.json` 核对表情资产是否齐全。
+
 ## [0.18.0] - 2026-12-06
 
 ### Added

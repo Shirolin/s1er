@@ -251,6 +251,28 @@ function Step-Build {
         $winDir = Join-Path $Root 'build\windows\x64\runner\Release'
         if (-not (Test-Path (Join-Path $winDir 's1er.exe'))) { throw "Missing s1er.exe under $winDir" }
         if (-not $DryRun) {
+            # 校验表情资产与 manifest.json 一致，避免打包缺图
+            $emoticonDir = Join-Path $winDir 'data\flutter_assets\assets\emoticons'
+            $manifestFile = Join-Path $emoticonDir 'manifest.json'
+            if (-not (Test-Path $manifestFile)) {
+                throw "Missing emoticon manifest under $emoticonDir"
+            }
+            $manifestRaw = [System.IO.File]::ReadAllText($manifestFile, [System.Text.UTF8Encoding]::new($false))
+            $manifestObj = $manifestRaw | ConvertFrom-Json
+            $missingEmoticons = @()
+            foreach ($prop in $manifestObj.PSObject.Properties) {
+                $rel = ([string]$prop.Value) -replace '^assets/emoticons/', '' -replace '/', '\'
+                $target = Join-Path $emoticonDir $rel
+                if (-not (Test-Path $target) -or (Get-Item $target).Length -eq 0) {
+                    $missingEmoticons += $rel
+                }
+            }
+            if ($missingEmoticons.Count -gt 0) {
+                $sample = ($missingEmoticons | Select-Object -First 5) -join ', '
+                throw "Windows build missing $($missingEmoticons.Count) emoticon asset(s): $sample"
+            }
+            Write-Host "Verified $($manifestObj.PSObject.Properties.Count) emoticon assets in Windows build" -ForegroundColor Green
+
             if (Test-Path $arts.Zip) { Remove-Item $arts.Zip -Force }
             Compress-Archive -Path (Join-Path $winDir '*') -DestinationPath $arts.Zip -Force
             Write-Host "Wrote $($arts.Zip)" -ForegroundColor Green

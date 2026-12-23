@@ -38,7 +38,7 @@ void main() {
       expect(face.assetPath, 'assets/emoticons/face2017/001.gif');
       expect(
         face.networkUrl,
-        'https://static.stage1st.com/image/smiley/face2017/001.gif',
+        'https://stage1st.com/2b/static/image/smiley/face2017/001.gif',
       );
 
       final carton = EmoticonCatalog.findByCode('c:10')!;
@@ -46,12 +46,18 @@ void main() {
       expect(carton.relativePath, 'carton2017/010.png');
     });
 
-    test('fromSmileyUrl parses CDN paths', () {
-      final item = EmoticonCatalog.fromSmileyUrl(
+    test('fromSmileyUrl parses legacy CDN and live forum paths', () {
+      final legacy = EmoticonCatalog.fromSmileyUrl(
         'https://static.stage1st.com/image/smiley/face2017/004.gif',
       );
-      expect(item?.entity, '[f:004]');
-      expect(item?.resolvedExt, 'gif');
+      expect(legacy?.entity, '[f:004]');
+      expect(legacy?.resolvedExt, 'gif');
+
+      final live = EmoticonCatalog.fromSmileyUrl(
+        'https://stage1st.com/2b/static/image/smiley/face2017/004.gif',
+      );
+      expect(live?.entity, '[f:004]');
+      expect(live?.resolvedExt, 'gif');
     });
 
     test('findByCode rejects unknown codes', () {

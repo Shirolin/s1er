@@ -33,6 +33,7 @@ class ComposeEmoticonPanel extends StatefulWidget {
 class _ComposeEmoticonPanelState extends State<ComposeEmoticonPanel>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  bool _hasLocalAssetError = false;
 
   @override
   void initState() {
@@ -41,6 +42,15 @@ class _ComposeEmoticonPanelState extends State<ComposeEmoticonPanel>
       length: EmoticonCatalog.packs.length,
       vsync: this,
     );
+  }
+
+  void _onLocalAssetError() {
+    if (_hasLocalAssetError) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_hasLocalAssetError) {
+        setState(() => _hasLocalAssetError = true);
+      }
+    });
   }
 
   @override
@@ -92,6 +102,36 @@ class _ComposeEmoticonPanelState extends State<ComposeEmoticonPanel>
               thickness: 1,
               color: scheme.outlineVariant.withValues(alpha: S1Alpha.half),
             ),
+            if (_hasLocalAssetError)
+              ColoredBox(
+                color: scheme.surfaceContainerHighest,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        size: 16,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '本地表情资源缺失或无法读取，已尝试联网加载；若仍无法显示请重新解压完整安装包',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             if (recentItems.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
@@ -122,7 +162,11 @@ class _ComposeEmoticonPanelState extends State<ComposeEmoticonPanel>
                           message: item.entity,
                           child: Padding(
                             padding: const EdgeInsets.all(6),
-                            child: EmoticonImage(item: item, size: 36),
+                            child: EmoticonImage(
+                              item: item,
+                              size: 36,
+                              onAssetError: _onLocalAssetError,
+                            ),
                           ),
                         ),
                       ),
@@ -158,6 +202,7 @@ class _ComposeEmoticonPanelState extends State<ComposeEmoticonPanel>
                         pack: pack,
                         cellColor: cellColor,
                         onSelect: _pick,
+                        onAssetError: _onLocalAssetError,
                       ),
                   ],
                 ),
@@ -175,11 +220,13 @@ class _EmoticonGrid extends StatelessWidget {
     required this.pack,
     required this.cellColor,
     required this.onSelect,
+    this.onAssetError,
   });
 
   final EmoticonPack pack;
   final Color cellColor;
   final ValueChanged<String> onSelect;
+  final VoidCallback? onAssetError;
 
   @override
   Widget build(BuildContext context) {
@@ -205,7 +252,11 @@ class _EmoticonGrid extends StatelessWidget {
               key: ValueKey('grid-tooltip-${item.entity}'),
               message: item.entity,
               child: Center(
-                child: _DeferredEmoticonImage(item: item, size: 40),
+                child: _DeferredEmoticonImage(
+                  item: item,
+                  size: 40,
+                  onAssetError: onAssetError,
+                ),
               ),
             ),
           ),
@@ -217,10 +268,15 @@ class _EmoticonGrid extends StatelessWidget {
 
 /// 进入视口后再解码 asset，避免大包一次性打满主线程。
 class _DeferredEmoticonImage extends StatefulWidget {
-  const _DeferredEmoticonImage({required this.item, required this.size});
+  const _DeferredEmoticonImage({
+    required this.item,
+    required this.size,
+    this.onAssetError,
+  });
 
   final EmoticonItem item;
   final double size;
+  final VoidCallback? onAssetError;
 
   @override
   State<_DeferredEmoticonImage> createState() => _DeferredEmoticonImageState();
@@ -240,7 +296,11 @@ class _DeferredEmoticonImageState extends State<_DeferredEmoticonImage> {
         width: widget.size,
         height: widget.size,
         child: _visible
-            ? EmoticonImage(item: widget.item, size: widget.size)
+            ? EmoticonImage(
+                item: widget.item,
+                size: widget.size,
+                onAssetError: widget.onAssetError,
+              )
             : const SizedBox.shrink(),
       ),
     );

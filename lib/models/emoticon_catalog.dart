@@ -66,7 +66,8 @@ class EmoticonItem {
 }
 
 abstract final class EmoticonCatalog {
-  static const staticSmileyBase = 'https://static.stage1st.com/image/smiley/';
+  static const staticSmileyBase =
+      'https://stage1st.com/2b/static/image/smiley/';
 
   static const assetRoot = 'assets/emoticons';
 

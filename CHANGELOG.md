@@ -5,6 +5,12 @@ All notable changes to S1er will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.2] - 2026-12-24
+
+### Fixed
+
+- **左右滑动翻页误触**（#67）：提高外层横向 `PageView` 相对内层纵向列表的触发阈值（`touchSlop`），并抬高快滑翻页的最小速度与位移要求，避免竖向下滑略偏左右时误触翻页。
+
 ## [0.18.1] - 2026-12-23
 
 ### Fixed

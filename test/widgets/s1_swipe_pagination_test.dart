@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:s1er/theme/app_theme.dart';
@@ -109,7 +110,11 @@ void main() {
 
     // 拖到一半，让相邻槽进入 viewport 并完成构建。
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-    await tester.drag(find.byType(PageView), Offset(-size.width * 0.4, 0));
+    await tester.drag(
+      find.byType(PageView),
+      Offset(-size.width * 0.4, 0),
+      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+    );
     await tester.pump();
 
     expect(find.byType(S1SwipeAdjacentSkeleton), findsAtLeastNWidgets(1));
@@ -142,7 +147,11 @@ void main() {
     await tester.pump();
 
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-    await tester.drag(find.byType(PageView), Offset(size.width * 0.4, 0));
+    await tester.drag(
+      find.byType(PageView),
+      Offset(size.width * 0.4, 0),
+      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+    );
     await tester.pump();
 
     expect(
@@ -164,7 +173,11 @@ void main() {
     await tester.pump();
 
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-    await tester.drag(find.byType(PageView), Offset(-size.width * 0.4, 0));
+    await tester.drag(
+      find.byType(PageView),
+      Offset(-size.width * 0.4, 0),
+      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+    );
     await tester.pump();
 
     expect(
@@ -340,7 +353,11 @@ void main() {
 
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
     // Drag past the clamp so PageView emits overscroll at last page.
-    await tester.drag(find.byType(PageView), Offset(-size.width * 0.35, 0));
+    await tester.drag(
+      find.byType(PageView),
+      Offset(-size.width * 0.35, 0),
+      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -381,7 +398,11 @@ void main() {
     await tester.pump();
 
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-    await tester.drag(find.byType(PageView), Offset(-size.width * 0.35, 0));
+    await tester.drag(
+      find.byType(PageView),
+      Offset(-size.width * 0.35, 0),
+      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -560,7 +581,11 @@ void main() {
     await tester.pump();
 
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-    await tester.drag(find.byType(PageView), Offset(size.width * 0.35, 0));
+    await tester.drag(
+      find.byType(PageView),
+      Offset(size.width * 0.35, 0),
+      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
@@ -877,5 +902,130 @@ void main() {
       metrics.any((m) => m.viewportDimension > 0 && m.maxScrollExtent > 0),
       isTrue,
     );
+  });
+
+  testWidgets(
+      'S1SwipePagination prefers vertical scroll on diagonal downward swipe',
+      (tester) async {
+    var requestedPages = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme('purple'),
+        builder: (context, child) => MediaQuery(
+          // 模拟常见 Android 机型较低的系统 touchSlop（8dp）。
+          data: MediaQuery.of(context).copyWith(
+            gestureSettings: const DeviceGestureSettings(touchSlop: 8),
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: S1SwipePagination(
+            currentPage: 2,
+            totalPages: 5,
+            onPageChanged: (_) async {
+              requestedPages++;
+            },
+            pageBuilder: (context, scrollController) => ListView.builder(
+              controller: scrollController,
+              itemCount: 40,
+              itemBuilder: (context, index) => SizedBox(
+                height: 60,
+                child: Text('Row $index'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 模拟单手拇指弧线下滑：起手先略偏左（超过 8dp，未达 36dp），再继续斜向下滑。
+    final center = tester.getCenter(find.byType(PageView));
+    final gesture = await tester.startGesture(center);
+    await gesture.moveBy(const Offset(-12, -10));
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(const Offset(-10, -24));
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(const Offset(-6, -120));
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    final controller =
+        tester.widget<ListView>(find.byType(ListView)).controller!;
+    expect(requestedPages, 0);
+    expect(controller.offset, greaterThan(50));
+  });
+
+  testWidgets(
+      'S1SwipePagination snaps back on short low-velocity horizontal graze',
+      (tester) async {
+    var requestedPages = 0;
+
+    await tester.pumpWidget(
+      buildHarness(
+        currentPage: 2,
+        totalPages: 5,
+        onPageChanged: (_) async {
+          requestedPages++;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 轻微横蹭刚越过横向 touchSlop 后低速松手（低于 swipeMinFlingVelocity）。
+    await tester.fling(
+      find.byType(PageView),
+      const Offset(-50, 0),
+      200,
+    );
+    await tester.pumpAndSettle();
+
+    expect(requestedPages, 0);
+    final pageController =
+        tester.widget<PageView>(find.byType(PageView)).controller!;
+    expect(pageController.page?.round(), 1);
+  });
+
+  testWidgets(
+      'S1SwipePagination restores original touchSlop inside slot content',
+      (tester) async {
+    double? innerTouchSlop;
+    double? pageViewTouchSlop;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme('purple'),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            gestureSettings: const DeviceGestureSettings(touchSlop: 8),
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: S1SwipePagination(
+            currentPage: 2,
+            totalPages: 5,
+            onPageChanged: (_) async {},
+            pageBuilder: (context, scrollController) {
+              innerTouchSlop = MediaQuery.of(context).gestureSettings.touchSlop;
+              return ListView(
+                controller: scrollController,
+                children: const [SizedBox(height: 800)],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final pageViewContext = tester.element(find.byType(PageView));
+    pageViewTouchSlop =
+        MediaQuery.of(pageViewContext).gestureSettings.touchSlop;
+
+    expect(pageViewTouchSlop, S1SwipePagination.minHorizontalTouchSlop);
+    expect(innerTouchSlop, 8);
   });
 }

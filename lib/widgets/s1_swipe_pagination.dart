@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -80,6 +82,27 @@ class S1SwipePagination extends StatefulWidget {
 
   /// 左右侧槽横滑预览用的列表骨架样式（不含真实邻页数据）。
   final S1SwipeAdjacentSkeletonStyle adjacentSkeletonStyle;
+
+  /// 外层横向 [PageView] 相对内层纵向列表的 touchSlop 放大倍数。
+  ///
+  /// 仅作用于外层 [PageView]，子槽内还原原始 [MediaQuery]，使竖向列表在斜向
+  /// 下滑时优先赢得手势竞技场，避免单手下滑略偏左右就误触翻页。
+  @visibleForTesting
+  static const double horizontalTouchSlopFactor = 2.0;
+
+  /// 外层横向 [PageView] 的最小 touchSlop（逻辑像素），兜底 Android 低 slop 机型（如 8dp）。
+  @visibleForTesting
+  static const double minHorizontalTouchSlop = 36.0;
+
+  /// 计算外层 [PageView] 应使用的横向 touchSlop。
+  @visibleForTesting
+  static double resolveHorizontalTouchSlop(double? baseTouchSlop) {
+    final effectiveBase = baseTouchSlop ?? kTouchSlop;
+    return math.max(
+      effectiveBase * horizontalTouchSlopFactor,
+      minHorizontalTouchSlop,
+    );
+  }
 
   @override
   State<S1SwipePagination> createState() => S1SwipePaginationState();
@@ -381,6 +404,13 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
 
   Widget _buildPagedBody(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final originalMediaQuery = MediaQuery.of(context);
+    final horizontalTouchSlop = S1SwipePagination.resolveHorizontalTouchSlop(
+      originalMediaQuery.gestureSettings.touchSlop,
+    );
+    final horizontalMediaQuery = originalMediaQuery.copyWith(
+      gestureSettings: DeviceGestureSettings(touchSlop: horizontalTouchSlop),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -396,18 +426,24 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
             label: '左右滑动可翻页',
             child: NotificationListener<ScrollNotification>(
               onNotification: _onPageViewScrollNotification,
-              child: PageView(
-                controller: _pageController,
-                onPageChanged: _onSlotChanged,
-                // 使用自定义 PageScrollPhysics 处理吸附，避免默认 round(0.5)==1
-                // 导致中心页向右甩动无法翻上一页。
-                pageSnapping: false,
-                physics: _isPaging
-                    ? const NeverScrollableScrollPhysics()
-                    : _pagePhysics,
-                children: List.generate(
-                  3,
-                  (index) => _buildSlotContent(context, index),
+              child: MediaQuery(
+                data: horizontalMediaQuery,
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: _onSlotChanged,
+                  // 使用自定义 PageScrollPhysics 处理吸附，避免默认 round(0.5)==1
+                  // 导致中心页向右甩动无法翻上一页。
+                  pageSnapping: false,
+                  physics: _isPaging
+                      ? const NeverScrollableScrollPhysics()
+                      : _pagePhysics,
+                  children: List.generate(
+                    3,
+                    (index) => MediaQuery(
+                      data: originalMediaQuery,
+                      child: _buildSlotContent(context, index),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -460,6 +496,21 @@ class BoundedSwipePaginationPhysics extends PageScrollPhysics {
 
   final PageIndexGetter getCurrentPage;
   final PageIndexGetter getTotalPages;
+
+  /// 触发快滑翻页的最小横向甩动速度（px/s），高于 Flutter 默认 50 px/s，
+  /// 避免轻微误触横滑松手即触发跨槽翻页。
+  @visibleForTesting
+  static const double swipeMinFlingVelocity = 400.0;
+
+  /// 触发快滑翻页的最小横向位移（逻辑像素）。
+  @visibleForTesting
+  static const double swipeMinFlingDistance = 44.0;
+
+  @override
+  double get minFlingVelocity => swipeMinFlingVelocity;
+
+  @override
+  double get minFlingDistance => swipeMinFlingDistance;
 
   bool get _canSwipeToPrevious => getCurrentPage() > 1;
 

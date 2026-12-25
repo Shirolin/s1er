@@ -1087,7 +1087,7 @@ window.location.href = 'forum.php?mod=viewthread&tid=2253488&pid=69963296&page=1
         expect(
           () => api.getForumList(),
           throwsA(
-            isA<ServerMaintenanceException>().having(
+            isA<DiscuzMessageException>().having(
               (e) => e.message,
               'message',
               '官方解释原文',

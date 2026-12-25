@@ -20,6 +20,7 @@ import 'services/frame_timing_service.dart';
 import 'utils/app_messenger.dart';
 import 'utils/desktop_tray.dart';
 import 'utils/desktop_window.dart';
+import 'utils/error_handler.dart';
 import 'utils/s1_snack_bar.dart';
 import 'utils/single_instance.dart';
 import 'utils/update_startup_marker.dart';
@@ -152,6 +153,10 @@ void main() async {
     final fontRestore = await FontImportService.tryRestoreFont();
 
     final container = ProviderContainer(
+      retry: (retryCount, error) {
+        if (shouldSkipProviderAutoRetry(error)) return null;
+        return ProviderContainer.defaultRetry(retryCount, error);
+      },
       overrides: [
         localDataProvider.overrideWithValue(localData),
       ],

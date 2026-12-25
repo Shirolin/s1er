@@ -91,14 +91,23 @@ abstract final class DiscuzParser {
   static String? extractDiscuzMessageError(Map<String, dynamic> json) {
     final message = json['Message'];
     if (message is! Map) return null;
-    final messageval = message['messageval']?.toString() ?? '';
+    final rawVal = message['messageval']?.toString() ?? '';
+    final messageval = normalizeDiscuzMessageKey(rawVal);
     final succeeded = messageval.endsWith('_succeed') ||
         messageval.endsWith('_success') ||
         messageval.endsWith('_succeed_mobile');
     if (succeeded) return null;
+    if (messageval == 'to_login') return null;
     final messagestr = message['messagestr']?.toString().trim() ?? '';
-    if (messagestr.isEmpty || messagestr == 'to_login') return null;
-    return messagestr;
+    if (messagestr == 'to_login') return null;
+    if (messagestr.isNotEmpty && !looksLikeDiscuzMessageKey(messagestr)) {
+      return messagestr;
+    }
+    if (messageval.isEmpty) return null;
+    return friendlyDiscuzApiError(
+      messageval: messageval,
+      messagestr: messagestr,
+    );
   }
 
   static String? _cleanServerMessage(dynamic raw) {
@@ -123,9 +132,6 @@ abstract final class DiscuzParser {
   // ===========================================================================
 
   static bool hasThreadDetailData(Map<String, dynamic> json) {
-    final variables = json['Variables'] as Map<String, dynamic>?;
-    if (variables == null) return false;
-    if (variables['thread'] is Map<String, dynamic>) return true;
     return parsePostList(json).isNotEmpty;
   }
 

@@ -291,5 +291,58 @@ void main() {
       expect(retried, 1);
       expect(find.text('前往验证'), findsOneWidget);
     });
+
+    testWidgets('DiscuzMessageException 权限不足展示无权访问与原文，不误报论坛维护中',
+        (tester) async {
+      var retried = false;
+      await tester.pumpWidget(
+        wrap(
+          S1ErrorView(
+            error: const DiscuzMessageException(
+              message: '抱歉，本帖要求阅读权限高于 20 才能浏览',
+              messageVal: 'thread_nopermission',
+            ),
+            onRetry: () => retried = true,
+          ),
+        ),
+      );
+
+      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(find.text('无权访问'), findsOneWidget);
+      expect(find.text('抱歉，本帖要求阅读权限高于 20 才能浏览'), findsOneWidget);
+      expect(find.text('论坛维护中'), findsNothing);
+      expect(find.text('重试'), findsOneWidget);
+
+      await tester.tap(find.text('重试'));
+      expect(retried, isTrue);
+    });
+
+    testWidgets('访客态 DiscuzMessageException 同时提供去登录与重试入口', (tester) async {
+      var loginTapped = false;
+      var retried = false;
+      await tester.pumpWidget(
+        wrap(
+          S1ErrorView(
+            error: const DiscuzMessageException(
+              message: '抱歉，本帖要求阅读权限高于 20 才能浏览',
+              messageVal: 'thread_nopermission',
+              requiresLogin: true,
+            ),
+            onLogin: () => loginTapped = true,
+            onRetry: () => retried = true,
+          ),
+        ),
+      );
+
+      expect(find.text('无权访问'), findsOneWidget);
+      expect(find.text('抱歉，本帖要求阅读权限高于 20 才能浏览'), findsOneWidget);
+      expect(find.text('去登录'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+
+      await tester.tap(find.text('去登录'));
+      expect(loginTapped, isTrue);
+      await tester.tap(find.text('重试'));
+      expect(retried, isTrue);
+    });
   });
 }

@@ -43,6 +43,8 @@ class S1ErrorView extends StatelessWidget {
     final isLogin = effective is LoginRequiredException;
     final isMaintenance = effective is ServerMaintenanceException;
     final isHumanVerification = effective is HumanVerificationRequiredException;
+    final discuzMessage =
+        effective is DiscuzMessageException ? effective : null;
     // 技术细节默认折叠：普通用户只看到「加载失败 + 重试」，开发者可展开查看
     // 服务端原文（5xx 原因 / 未预期的异常类型）。
     final diagnostic = _diagnosticOf(effective);
@@ -61,9 +63,14 @@ class S1ErrorView extends StatelessWidget {
                       ? Icons.verified_user_outlined
                       : isMaintenance
                           ? Icons.build_circle_outlined
-                          : Icons.error_outline,
+                          : discuzMessage != null
+                              ? (discuzMessage.isPermissionDenied ||
+                                      discuzMessage.requiresLogin
+                                  ? Icons.lock_outline
+                                  : Icons.info_outline)
+                              : Icons.error_outline,
               size: 64,
-              color: isLogin
+              color: isLogin || discuzMessage != null
                   ? scheme.onSurfaceVariant
                   : isHumanVerification
                       ? scheme.primary
@@ -79,7 +86,11 @@ class S1ErrorView extends StatelessWidget {
                       ? '需要安全验证'
                       : isMaintenance
                           ? '论坛维护中'
-                          : '加载失败',
+                          : discuzMessage != null
+                              ? (discuzMessage.isPermissionDenied
+                                  ? '无权访问'
+                                  : '无法查看')
+                              : '加载失败',
               style: textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
@@ -110,7 +121,23 @@ class S1ErrorView extends StatelessWidget {
                 icon: const Icon(Icons.login),
                 label: const Text('去登录'),
               )
-            else if (isHumanVerification) ...[
+            else if (discuzMessage != null &&
+                discuzMessage.requiresLogin &&
+                onLogin != null) ...[
+              FilledButton.icon(
+                onPressed: onLogin,
+                icon: const Icon(Icons.login),
+                label: const Text('去登录'),
+              ),
+              if (onRetry != null) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重试'),
+                ),
+              ],
+            ] else if (isHumanVerification) ...[
               _VerifyActionButton(
                 onPressed: () => _triggerVerification(context, effective),
               ),

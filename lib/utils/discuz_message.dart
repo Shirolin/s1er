@@ -80,6 +80,11 @@ const Map<String, String> _apiKeyMessages = {
   'post_reply_nopermission': '您没有权限回复该主题',
   'replyperm_login_nopermission': '请先登录后再回复',
   'postperm_login_nopermission': '请先登录后再发帖',
+  'thread_nopermission': '抱歉，您的阅读权限不足，无法浏览本帖',
+  'forum_nopermission': '抱歉，您没有权限访问该版块',
+  'group_nopermission': '抱歉，您所在的用户组无法进行此操作',
+  'viewperm_none_nopermission': '抱歉，您没有权限访问该版块',
+  'viewperm_login_nopermission': '抱歉，您尚未登录，没有权限访问该版块',
   'thread_nonexistence': '抱歉，指定的主题不存在或已被删除',
   'post_nonexistence': '抱歉，指定的帖子不存在或已被删除',
   'forum_nonexistence': '抱歉，指定的版块不存在',
@@ -87,12 +92,16 @@ const Map<String, String> _apiKeyMessages = {
   'login_before_enter_home': '请先登录',
 };
 
-/// 去掉 `mobile:` 前缀，便于对照语言包 key。
+/// 去掉 `mobile:` 前缀与 Discuz 附加的 `//...` 参数后缀，便于对照语言包 key。
 String normalizeDiscuzMessageKey(String? raw) {
   if (raw == null) return '';
   var text = raw.trim();
   if (text.startsWith('mobile:')) {
     text = text.substring('mobile:'.length);
+  }
+  final slashIndex = text.indexOf('//');
+  if (slashIndex >= 0) {
+    text = text.substring(0, slashIndex).trim();
   }
   return text;
 }

@@ -12,6 +12,34 @@ class ServerMaintenanceException implements Exception {
   String toString() => message;
 }
 
+/// Discuz Mobile API 在无业务数据时返回的 `Message` 业务拦截
+/// （如阅读权限不足 `thread_nopermission`、版块无权访问、主题不存在等）。
+///
+/// 与 [ServerMaintenanceException]（整站维护公告）区分，避免权限不足等正常
+/// 业务拦截被误标为「论坛维护中」。
+class DiscuzMessageException implements Exception {
+  const DiscuzMessageException({
+    required this.message,
+    this.messageVal,
+    this.requiresLogin = false,
+  });
+
+  final String message;
+  final String? messageVal;
+
+  /// 服务端以访客态（`member_uid == 0`）或登录类权限码拦截时为 `true`，
+  /// 展示层可在保留服务端原文的同时提供「去登录」入口。
+  final bool requiresLogin;
+
+  bool get isPermissionDenied {
+    final val = messageVal ?? '';
+    return val.contains('nopermission') || val.endsWith('_denied');
+  }
+
+  @override
+  String toString() => message;
+}
+
 /// 服务端 5xx（Discuz System Error / 网关错误 / 安全校验拒绝）。
 ///
 /// 与 [ServerMaintenanceException] 区分：后者是服务器主动给出的公告原文，

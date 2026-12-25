@@ -39,7 +39,10 @@ import 'http_client.dart';
 import 'talker.dart';
 
 export '../models/app_exceptions.dart'
-    show LoginRequiredException, ServerMaintenanceException;
+    show
+        DiscuzMessageException,
+        LoginRequiredException,
+        ServerMaintenanceException;
 
 class ApiService {
   ApiService(this._httpClient);
@@ -101,7 +104,8 @@ class ApiService {
   static bool isLoginRequiredResponse(Map<String, dynamic> json) {
     final message = json['Message'];
     if (message is Map<String, dynamic> &&
-        message['messageval'] == 'to_login') {
+        normalizeDiscuzMessageKey(message['messageval']?.toString()) ==
+            'to_login') {
       return true;
     }
     if (json['error'] == 'to_login') return true;
@@ -129,6 +133,24 @@ class ApiService {
     final apiError = DiscuzParser.extractApiErrorMessage(json);
     if (apiError != null) {
       throw ServerMaintenanceException(apiError);
+    }
+    final discuzError = DiscuzParser.extractDiscuzMessageError(json);
+    if (discuzError != null) {
+      final message = json['Message'];
+      final rawVal = message is Map ? message['messageval']?.toString() : null;
+      final messageVal = normalizeDiscuzMessageKey(rawVal);
+      final variables = json['Variables'];
+      final memberUid = variables is Map
+          ? variables['member_uid']?.toString().trim() ?? ''
+          : '';
+      final isGuest = memberUid.isEmpty || memberUid == '0';
+      final requiresLogin = messageVal.contains('login_nopermission') ||
+          (isGuest && messageVal.contains('nopermission'));
+      throw DiscuzMessageException(
+        message: discuzError,
+        messageVal: messageVal.isEmpty ? null : messageVal,
+        requiresLogin: requiresLogin,
+      );
     }
   }
 
@@ -478,11 +500,6 @@ class ApiService {
       forums = DiscuzParser.parseForumList(json);
     }
     _throwIfNoDataBlocked(json, forums.isNotEmpty);
-    if (forums.isEmpty) {
-      // 服务器明确说明了「为什么没有数据」→ 原文转达，不自行拟制。
-      final reason = DiscuzParser.extractDiscuzMessageError(json);
-      if (reason != null) throw ServerMaintenanceException(reason);
-    }
     return forums;
   }
 

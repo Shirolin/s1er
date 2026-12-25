@@ -40,6 +40,9 @@ String userFacingError(Object error) {
   if (effective is ServerMaintenanceException) {
     return effective.message;
   }
+  if (effective is DiscuzMessageException) {
+    return effective.message;
+  }
   if (effective is ServerBusyException) {
     return effective.message;
   }
@@ -57,6 +60,16 @@ String userFacingError(Object error) {
   }
 
   return '操作失败，请重试';
+}
+
+/// 这些属于服务端明确的业务/权限/维护/人机拦截，自动指数退避重试只会白耗
+/// S1 限速配额并把页面拖在骨架屏；应直接落入错误态由用户手动操作。
+bool shouldSkipProviderAutoRetry(Object error) {
+  final effective = unwrapServerNotice(error);
+  return effective is DiscuzMessageException ||
+      effective is LoginRequiredException ||
+      effective is ServerMaintenanceException ||
+      effective is HumanVerificationRequiredException;
 }
 
 /// 发帖/回帖等写操作在超时或连接中断时不应一律视为明确失败。

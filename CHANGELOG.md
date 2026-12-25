@@ -5,6 +5,20 @@ All notable changes to S1er will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-25
+
+### Added
+
+- **阅读权限标识与降权样式**：帖子列表在标题旁展示阅读权限标签，并对当前账号权限不足的帖子做降权展示，进帖前即可直观辨识。
+
+### Fixed
+
+- **权限拦截帖子提示**（#69）：查看带阅读权限或被 Discuz 拦截的主题时正确展示服务端提示消息，不再误显「暂无回复」，并跳过对此类确定性错误的自动重试。
+- **左右滑动翻页手感与撤回体验**（#70）：
+  - 横向 `touchSlop` 调整为 `clamp(base * 1.5, 18, 27)`，保留竖滑优先防误触的同时缩短起手死区；
+  - `BoundedSwipePaginationPhysics` 改用连续动量投影模型，短促快甩无需划满半屏即可翻页，慢拖仍需过半屏，微蹭自动弹回；
+  - 翻页提交延后至松手且弹簧落稳后（`ScrollEndNotification`），拖过半屏未松手时可拉回或反手甩回撤回；数据返回归位中心槽时增加 `120ms` 淡入过渡（尊重系统减弱动态效果设置）。
+
 ## [0.18.2] - 2026-12-24
 
 ### Fixed

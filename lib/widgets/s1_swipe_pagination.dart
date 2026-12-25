@@ -86,21 +86,25 @@ class S1SwipePagination extends StatefulWidget {
   /// 外层横向 [PageView] 相对内层纵向列表的 touchSlop 放大倍数。
   ///
   /// 仅作用于外层 [PageView]，子槽内还原原始 [MediaQuery]，使竖向列表在斜向
-  /// 下滑时优先赢得手势竞技场，避免单手下滑略偏左右就误触翻页。
+  /// 下滑时优先赢得手势竞技场，同时保持较短的水平起手死区避免手感发粘。
   @visibleForTesting
-  static const double horizontalTouchSlopFactor = 2.0;
+  static const double horizontalTouchSlopFactor = 1.5;
 
   /// 外层横向 [PageView] 的最小 touchSlop（逻辑像素），兜底 Android 低 slop 机型（如 8dp）。
   @visibleForTesting
-  static const double minHorizontalTouchSlop = 36.0;
+  static const double minHorizontalTouchSlop = 18.0;
+
+  /// 外层横向 [PageView] 的最大 touchSlop（逻辑像素），防止高 slop 平台起手死区过大。
+  @visibleForTesting
+  static const double maxHorizontalTouchSlop = 27.0;
 
   /// 计算外层 [PageView] 应使用的横向 touchSlop。
   @visibleForTesting
   static double resolveHorizontalTouchSlop(double? baseTouchSlop) {
     final effectiveBase = baseTouchSlop ?? kTouchSlop;
-    return math.max(
-      effectiveBase * horizontalTouchSlopFactor,
+    return (effectiveBase * horizontalTouchSlopFactor).clamp(
       minHorizontalTouchSlop,
+      maxHorizontalTouchSlop,
     );
   }
 
@@ -108,12 +112,17 @@ class S1SwipePagination extends StatefulWidget {
   State<S1SwipePagination> createState() => S1SwipePaginationState();
 }
 
-class S1SwipePaginationState extends State<S1SwipePagination> {
+class S1SwipePaginationState extends State<S1SwipePagination>
+    with SingleTickerProviderStateMixin {
   static const int _centerSlot = 1;
+  static const Duration _arrivalFadeDuration = Duration(milliseconds: 120);
+  static const double _slotSettleTolerance = 0.02;
 
   late PageController _pageController;
   late ScrollController _scrollController;
   late BoundaryFeedbackController _boundaryFeedback;
+  late final AnimationController _arrivalFadeController;
+  late final CurvedAnimation _arrivalFadeAnimation;
   bool _lastPageRefreshDispatchedThisGesture = false;
   bool _isPaging = false;
   int? _pendingPage;
@@ -124,6 +133,15 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
     _boundaryFeedback = widget.boundaryFeedback ?? BoundaryFeedbackController();
     _pageController = PageController(initialPage: _centerSlot);
     _scrollController = _createScrollController();
+    _arrivalFadeController = AnimationController(
+      vsync: this,
+      duration: _arrivalFadeDuration,
+      value: 1.0,
+    );
+    _arrivalFadeAnimation = CurvedAnimation(
+      parent: _arrivalFadeController,
+      curve: Curves.easeOutCubic,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _scheduleScrollMetricsNotification();
@@ -147,6 +165,8 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
 
   @override
   void dispose() {
+    _arrivalFadeAnimation.dispose();
+    _arrivalFadeController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _pageController.dispose();
@@ -294,7 +314,7 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
     if (notification.depth != 0) return false;
     if (notification is ScrollEndNotification) {
       _lastPageRefreshDispatchedThisGesture = false;
-      _snapToNearestSlot();
+      _handlePageViewScrollEnd();
       return false;
     }
     if (notification is! OverscrollNotification) return false;
@@ -313,6 +333,23 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
     return false;
   }
 
+  void _handlePageViewScrollEnd() {
+    if (!_pageController.hasClients || _isPaging) return;
+
+    final page = _pageController.page;
+    if (page == null) return;
+
+    final settledSlot = page.round();
+    if ((page - settledSlot).abs() > _slotSettleTolerance) {
+      _snapToNearestSlot();
+      return;
+    }
+
+    if (settledSlot != _centerSlot) {
+      _onSlotSettled(settledSlot);
+    }
+  }
+
   Future<void> _requestPage(int page) async {
     if (_isPaging || page == widget.currentPage) {
       if (_pageController.hasClients) {
@@ -327,20 +364,30 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
     });
     S1Haptics.selection();
 
+    var succeeded = false;
     try {
       await widget.onPageChanged(page);
+      succeeded = true;
     } finally {
       if (mounted) {
+        _realignPageViewToCenter();
         _resetScrollForPageChange();
         setState(() {
           _isPaging = false;
           _pendingPage = null;
         });
+        final disableAnimations =
+            MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        if (succeeded && !disableAnimations) {
+          _arrivalFadeController.forward(from: 0.0);
+        } else {
+          _arrivalFadeController.value = 1.0;
+        }
       }
     }
   }
 
-  void _onSlotChanged(int index) {
+  void _onSlotSettled(int index) {
     if (index == _centerSlot || _isPaging) return;
 
     final targetPage =
@@ -374,13 +421,16 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
 
   Widget _buildSlotContent(BuildContext context, int slot) {
     if (slot == _centerSlot) {
-      return KeyedSubtree(
-        key: ValueKey(widget.currentPage),
-        child: S1ScrollBoundaryListener(
-          isTerminal: widget.currentPage >= widget.totalPages,
-          feedback: _boundaryFeedback,
-          onRefresh: widget.onTerminalRefresh,
-          child: widget.pageBuilder(context, _scrollController),
+      return FadeTransition(
+        opacity: _arrivalFadeAnimation,
+        child: KeyedSubtree(
+          key: ValueKey(widget.currentPage),
+          child: S1ScrollBoundaryListener(
+            isTerminal: widget.currentPage >= widget.totalPages,
+            feedback: _boundaryFeedback,
+            onRefresh: widget.onTerminalRefresh,
+            child: widget.pageBuilder(context, _scrollController),
+          ),
         ),
       );
     }
@@ -428,20 +478,20 @@ class S1SwipePaginationState extends State<S1SwipePagination> {
               onNotification: _onPageViewScrollNotification,
               child: MediaQuery(
                 data: horizontalMediaQuery,
-                child: PageView(
-                  controller: _pageController,
-                  onPageChanged: _onSlotChanged,
-                  // 使用自定义 PageScrollPhysics 处理吸附，避免默认 round(0.5)==1
-                  // 导致中心页向右甩动无法翻上一页。
-                  pageSnapping: false,
-                  physics: _isPaging
-                      ? const NeverScrollableScrollPhysics()
-                      : _pagePhysics,
-                  children: List.generate(
-                    3,
-                    (index) => MediaQuery(
-                      data: originalMediaQuery,
-                      child: _buildSlotContent(context, index),
+                child: IgnorePointer(
+                  ignoring: _isPaging,
+                  child: PageView(
+                    controller: _pageController,
+                    // 使用自定义 PageScrollPhysics 处理动量投影吸附，并在
+                    // ScrollEndNotification 落稳后再提交翻页，确保拖拽全程可撤回。
+                    pageSnapping: false,
+                    physics: _pagePhysics,
+                    children: List.generate(
+                      3,
+                      (index) => MediaQuery(
+                        data: originalMediaQuery,
+                        child: _buildSlotContent(context, index),
+                      ),
                     ),
                   ),
                 ),
@@ -497,20 +547,17 @@ class BoundedSwipePaginationPhysics extends PageScrollPhysics {
   final PageIndexGetter getCurrentPage;
   final PageIndexGetter getTotalPages;
 
-  /// 触发快滑翻页的最小横向甩动速度（px/s），高于 Flutter 默认 50 px/s，
-  /// 避免轻微误触横滑松手即触发跨槽翻页。
+  /// 动量投影时间常数（秒）：决定松手速度折算为虚拟页面位移的权重。
   @visibleForTesting
-  static const double swipeMinFlingVelocity = 400.0;
+  static const double projectionTimeSeconds = 0.24;
 
-  /// 触发快滑翻页的最小横向位移（逻辑像素）。
+  /// 速度折算参考视口上限（逻辑像素）：使宽屏设备与手机保持一致的物理快甩手感。
   @visibleForTesting
-  static const double swipeMinFlingDistance = 44.0;
+  static const double maxVelocityReferenceViewport = 420.0;
 
-  @override
-  double get minFlingVelocity => swipeMinFlingVelocity;
-
-  @override
-  double get minFlingDistance => swipeMinFlingDistance;
+  /// 允许借由快甩跨槽翻页的最小实际离中位移（逻辑像素），防止极轻微横蹭误翻。
+  @visibleForTesting
+  static const double minFlingDisplacement = 24.0;
 
   bool get _canSwipeToPrevious => getCurrentPage() > 1;
 
@@ -564,46 +611,31 @@ class BoundedSwipePaginationPhysics extends PageScrollPhysics {
       return super.createBallisticSimulation(position, velocity);
     }
 
+    if (!position.hasViewportDimension || position.viewportDimension <= 0) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+
     final tolerance = toleranceFor(position);
-    var page = _pageIndex(position);
+    final viewport = position.viewportDimension;
+    final page = _pageIndex(position);
+    final offsetPages = page - 1.0;
+    final displacement = offsetPages * viewport;
+    final effectiveViewport = math.min(viewport, maxVelocityReferenceViewport);
+    final projectedDelta =
+        offsetPages + (velocity / effectiveViewport) * projectionTimeSeconds;
 
-    if (velocity < -tolerance.velocity) {
-      if (!_canSwipeToPrevious) {
-        return null;
-      }
-      page -= 0.5;
-      final target = _pagePixels(position, page.floorToDouble());
-      if (target != position.pixels) {
-        return ScrollSpringSimulation(
-          spring,
-          position.pixels,
-          target,
-          velocity,
-          tolerance: tolerance,
-        );
-      }
-      return null;
+    double targetPage = 1.0;
+    if (projectedDelta >= 0.5 &&
+        _canSwipeToNext &&
+        (offsetPages >= 0.5 || displacement >= minFlingDisplacement)) {
+      targetPage = 2.0;
+    } else if (projectedDelta <= -0.5 &&
+        _canSwipeToPrevious &&
+        (offsetPages <= -0.5 || displacement <= -minFlingDisplacement)) {
+      targetPage = 0.0;
     }
 
-    if (velocity > tolerance.velocity) {
-      if (!_canSwipeToNext) {
-        return null;
-      }
-      page += 0.5;
-      final target = _pagePixels(position, page.ceilToDouble());
-      if (target != position.pixels) {
-        return ScrollSpringSimulation(
-          spring,
-          position.pixels,
-          target,
-          velocity,
-          tolerance: tolerance,
-        );
-      }
-      return null;
-    }
-
-    final target = _pagePixels(position, page.roundToDouble());
+    final target = _pagePixels(position, targetPage);
     if (target != position.pixels) {
       return ScrollSpringSimulation(
         spring,

@@ -6,10 +6,11 @@ import 'package:s1er/widgets/s1_swipe_pagination.dart';
 class _CenterSlotMetrics extends FixedScrollMetrics {
   _CenterSlotMetrics({
     required double viewportDimension,
+    double offsetFromCenter = 0,
   }) : super(
           minScrollExtent: 0,
           maxScrollExtent: viewportDimension * 2,
-          pixels: viewportDimension,
+          pixels: viewportDimension + offsetFromCenter,
           viewportDimension: viewportDimension,
           devicePixelRatio: 1,
           axisDirection: AxisDirection.right,
@@ -27,6 +28,10 @@ void main() {
       getTotalPages: () => totalPages,
     );
     final metrics = _CenterSlotMetrics(viewportDimension: viewport);
+    final draggedTowardPrev = _CenterSlotMetrics(
+      viewportDimension: viewport,
+      offsetFromCenter: -40,
+    );
 
     // 第 1 页：往「上一页」方向拖（pixels 减小）应被挡住。
     final blockedOnFirstPage = physics.applyBoundaryConditions(
@@ -36,7 +41,7 @@ void main() {
     expect(blockedOnFirstPage, lessThan(0));
 
     expect(
-      physics.createBallisticSimulation(metrics, -500),
+      physics.createBallisticSimulation(metrics, -800),
       isNull,
     );
 
@@ -50,7 +55,7 @@ void main() {
     expect(allowedOnLastPage, 0);
 
     expect(
-      physics.createBallisticSimulation(metrics, -500),
+      physics.createBallisticSimulation(draggedTowardPrev, -800),
       isNotNull,
     );
   });
@@ -65,9 +70,12 @@ void main() {
     expect(applied, isA<BoundedSwipePaginationPhysics>());
 
     currentPage = 5;
-    final metrics = _CenterSlotMetrics(viewportDimension: 300);
+    final metrics = _CenterSlotMetrics(
+      viewportDimension: 300,
+      offsetFromCenter: -40,
+    );
     expect(
-      applied.createBallisticSimulation(metrics, -500),
+      applied.createBallisticSimulation(metrics, -800),
       isNotNull,
     );
   });

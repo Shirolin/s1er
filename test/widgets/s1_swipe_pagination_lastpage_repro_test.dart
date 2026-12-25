@@ -49,6 +49,7 @@ void main() {
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
     await tester.fling(find.byType(PageView), Offset(-size.width, 0), 2500);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     // External jump to last while _isPaging/_pendingPage=4

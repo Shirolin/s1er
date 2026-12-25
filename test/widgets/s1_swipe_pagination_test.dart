@@ -113,7 +113,7 @@ void main() {
     await tester.drag(
       find.byType(PageView),
       Offset(-size.width * 0.4, 0),
-      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+      touchSlopX: S1SwipePagination.resolveHorizontalTouchSlop(null) + 2,
     );
     await tester.pump();
 
@@ -150,7 +150,7 @@ void main() {
     await tester.drag(
       find.byType(PageView),
       Offset(size.width * 0.4, 0),
-      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+      touchSlopX: S1SwipePagination.resolveHorizontalTouchSlop(null) + 2,
     );
     await tester.pump();
 
@@ -176,7 +176,7 @@ void main() {
     await tester.drag(
       find.byType(PageView),
       Offset(-size.width * 0.4, 0),
-      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+      touchSlopX: S1SwipePagination.resolveHorizontalTouchSlop(null) + 2,
     );
     await tester.pump();
 
@@ -356,7 +356,7 @@ void main() {
     await tester.drag(
       find.byType(PageView),
       Offset(-size.width * 0.35, 0),
-      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+      touchSlopX: S1SwipePagination.resolveHorizontalTouchSlop(null) + 2,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -401,7 +401,7 @@ void main() {
     await tester.drag(
       find.byType(PageView),
       Offset(-size.width * 0.35, 0),
-      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+      touchSlopX: S1SwipePagination.resolveHorizontalTouchSlop(null) + 2,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -584,7 +584,7 @@ void main() {
     await tester.drag(
       find.byType(PageView),
       Offset(size.width * 0.35, 0),
-      touchSlopX: S1SwipePagination.minHorizontalTouchSlop + 2,
+      touchSlopX: S1SwipePagination.resolveHorizontalTouchSlop(null) + 2,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -613,11 +613,12 @@ void main() {
       2500,
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     completer.complete();
-    await tester.pump();
+    await tester.pumpAndSettle();
   });
 
   testWidgets(
@@ -642,11 +643,12 @@ void main() {
       2500,
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(LinearProgressIndicator), findsNothing);
 
     completer.complete();
-    await tester.pump();
+    await tester.pumpAndSettle();
   });
 
   testWidgets(
@@ -675,11 +677,12 @@ void main() {
       2500,
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
     completer.complete();
-    await tester.pump();
+    await tester.pumpAndSettle();
   });
 
   testWidgets(
@@ -1027,5 +1030,240 @@ void main() {
 
     expect(pageViewTouchSlop, S1SwipePagination.minHorizontalTouchSlop);
     expect(innerTouchSlop, 8);
+  });
+
+  testWidgets(
+      'S1SwipePagination turns page on short fast flick without dragging half screen',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final requestedPages = <int>[];
+    var currentPage = 2;
+
+    Widget build() => MaterialApp(
+          theme: AppTheme.lightTheme('purple'),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              gestureSettings: const DeviceGestureSettings(touchSlop: 8),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: S1SwipePagination(
+              currentPage: currentPage,
+              totalPages: 5,
+              onPageChanged: (page) async {
+                requestedPages.add(page);
+                currentPage = page;
+              },
+              pageBuilder: (context, scrollController) => ListView(
+                controller: scrollController,
+                children: [
+                  SizedBox(
+                    height: 1200,
+                    child: Center(child: Text('Page $currentPage')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(build());
+    await tester.pumpAndSettle();
+
+    // 短距快甩约 95dp（< 1/4 屏宽），无需拖过半屏即可翻到下一页。
+    await tester.fling(
+      find.byType(PageView),
+      const Offset(-95, 0),
+      750,
+    );
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(build());
+    await tester.pumpAndSettle();
+
+    expect(requestedPages, [3]);
+
+    // 反向短距快甩翻回上一页。
+    await tester.fling(
+      find.byType(PageView),
+      const Offset(95, 0),
+      750,
+    );
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(build());
+    await tester.pumpAndSettle();
+
+    expect(requestedPages, [3, 2]);
+  });
+
+  testWidgets(
+      'S1SwipePagination allows canceling swipe after dragging past halfway before release',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var requestedPages = 0;
+
+    await tester.pumpWidget(
+      buildHarness(
+        currentPage: 2,
+        totalPages: 5,
+        onPageChanged: (_) async {
+          requestedPages++;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final center = tester.getCenter(find.byType(PageView));
+    final gesture = await tester.startGesture(center);
+    // 先拖过 70% 屏宽（远超半屏），手指不松开时不应提前触发翻页。
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(const Offset(-240, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(requestedPages, 0);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    // 往回拖回中心半屏以内再松手，应弹回中心槽并取消翻页。
+    await gesture.moveBy(const Offset(160, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(requestedPages, 0);
+    final pageController =
+        tester.widget<PageView>(find.byType(PageView)).controller!;
+    expect(pageController.page?.round(), 1);
+  });
+
+  testWidgets(
+      'S1SwipePagination allows canceling swipe past halfway with reverse flick',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var requestedPages = 0;
+
+    await tester.pumpWidget(
+      buildHarness(
+        currentPage: 2,
+        totalPages: 5,
+        onPageChanged: (_) async {
+          requestedPages++;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final center = tester.getCenter(find.byType(PageView));
+    final gesture = await tester.startGesture(center);
+    // 拖过 65% 屏宽后，在未松手时反向快速回甩（松手位置仍位于半屏外，靠反向动量投影撤回）。
+    await gesture.moveBy(
+      const Offset(-40, 0),
+      timeStamp: const Duration(milliseconds: 16),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(
+      const Offset(-250, 0),
+      timeStamp: const Duration(milliseconds: 32),
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    await gesture.moveBy(
+      const Offset(16, 0),
+      timeStamp: const Duration(milliseconds: 152),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(
+      const Offset(16, 0),
+      timeStamp: const Duration(milliseconds: 168),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.moveBy(
+      const Offset(16, 0),
+      timeStamp: const Duration(milliseconds: 184),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await gesture.up(timeStamp: const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+
+    expect(requestedPages, 0);
+    final pageController =
+        tester.widget<PageView>(find.byType(PageView)).controller!;
+    expect(pageController.page?.round(), 1);
+  });
+
+  testWidgets(
+      'S1SwipePagination immediately scrolls vertically on first swipe after long-drag page turn',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    var currentPage = 2;
+
+    Widget build() => MaterialApp(
+          theme: AppTheme.lightTheme('purple'),
+          home: Scaffold(
+            body: S1SwipePagination(
+              currentPage: currentPage,
+              totalPages: 5,
+              onPageChanged: (page) async {
+                currentPage = page;
+              },
+              pageBuilder: (context, scrollController) => ListView.builder(
+                controller: scrollController,
+                itemCount: 40,
+                itemBuilder: (context, index) => SizedBox(
+                  height: 60,
+                  child: Text('P$currentPage-$index'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(build());
+    await tester.pumpAndSettle();
+
+    // 长距拖拽过半屏松手完成翻页。
+    final center = tester.getCenter(find.byType(PageView));
+    final drag = await tester.startGesture(center);
+    await drag.moveBy(const Offset(-40, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await drag.moveBy(const Offset(-230, 0));
+    await tester.pump(const Duration(milliseconds: 50));
+    await drag.up();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(build());
+    await tester.pumpAndSettle();
+
+    expect(currentPage, 3);
+
+    // 翻页完成后第一次纯竖滑必须立即滚动列表，不被 PageView 吸收（#68 回归）。
+    await tester.drag(find.byType(PageView), const Offset(0, -240));
+    await tester.pumpAndSettle();
+
+    final controller =
+        tester.widget<ListView>(find.byType(ListView)).controller!;
+    expect(controller.offset, greaterThan(50));
   });
 }

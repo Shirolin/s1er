@@ -16,6 +16,7 @@ class ThreadListState {
     this.currentPage = 1,
     this.totalPages = 1,
     this.forumName,
+    this.userReadAccess,
     this.threadTypes = const {},
     this.selectedTypeId,
     this.query = ThreadListQuery.defaults,
@@ -28,6 +29,7 @@ class ThreadListState {
   final int currentPage;
   final int totalPages;
   final String? forumName;
+  final int? userReadAccess;
   final Map<String, String> threadTypes;
   final String? selectedTypeId;
   final ThreadListQuery query;
@@ -40,6 +42,7 @@ class ThreadListState {
     int? currentPage,
     int? totalPages,
     String? forumName,
+    int? userReadAccess,
     Map<String, String>? threadTypes,
     String? selectedTypeId,
     bool clearSelectedType = false,
@@ -54,6 +57,7 @@ class ThreadListState {
       currentPage: currentPage ?? this.currentPage,
       totalPages: totalPages ?? this.totalPages,
       forumName: forumName ?? this.forumName,
+      userReadAccess: userReadAccess ?? this.userReadAccess,
       threadTypes: threadTypes ?? this.threadTypes,
       selectedTypeId:
           clearSelectedType ? null : (selectedTypeId ?? this.selectedTypeId),
@@ -108,6 +112,7 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
       currentPage: page,
       totalPages: totalPages,
       forumName: DiscuzParser.parseForumDisplayName(result),
+      userReadAccess: DiscuzParser.parseReadAccess(result),
       threadTypes: _threadTypes,
       selectedTypeId: _selectedTypeId,
       query: _query,

@@ -200,6 +200,13 @@ abstract final class DiscuzParser {
     return name;
   }
 
+  /// 解析当前响应上下文的用户阅读权限上限（`Variables.readaccess`）。
+  static int? parseReadAccess(Map<String, dynamic> json) {
+    final variables = json['Variables'];
+    if (variables is! Map) return null;
+    return int.tryParse(variables['readaccess']?.toString() ?? '');
+  }
+
   static int parseThreadListTotalPages(
     Map<String, dynamic> json, {
     required int currentPage,

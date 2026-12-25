@@ -119,12 +119,17 @@ class ThreadCard extends ConsumerWidget {
   const ThreadCard({
     super.key,
     required this.thread,
+    this.userReadAccess,
     this.onOpenThread,
     this.onTypeFilter,
     this.selectedTypeId,
     this.selected = false,
   });
   final Thread thread;
+
+  /// 当前账号的阅读权限上限（来自 `forumdisplay` `Variables.readaccess`）；
+  /// 用于对照 `thread.readPerm` 区分「有权限」与「权限不足」（参考 S1-Next）。
+  final int? userReadAccess;
 
   /// Overrides normal route navigation for the forum desktop detail pane.
   final ThreadOpenCallback? onOpenThread;
@@ -214,6 +219,9 @@ class ThreadCard extends ConsumerWidget {
     final tokens = ThreadCardDensityTokens.forDensity(density);
     final hasTag = thread.typeName != null && thread.typeName!.isNotEmpty;
     final isSticky = thread.isSticky;
+    final readPerm = thread.readPerm;
+    final lacksPermission =
+        readPerm > 0 && userReadAccess != null && userReadAccess! < readPerm;
     final totalPages = _calcTotalPages(thread.replies);
     final onCardPrimary = selected
         ? scheme.onSecondaryContainer
@@ -227,6 +235,10 @@ class ThreadCard extends ConsumerWidget {
         : isSticky
             ? scheme.onPrimaryContainer
             : scheme.onSurfaceVariant;
+    final effectiveTitleColor =
+        lacksPermission ? onCardSecondary : onCardPrimary;
+    final effectiveAuthorColor =
+        lacksPermission ? onCardSecondary : onCardPrimary;
     final metaStyle = textTheme.labelSmall?.copyWith(
       color: onCardSecondary,
       height: 1.2,
@@ -276,13 +288,14 @@ class ThreadCard extends ConsumerWidget {
                 _TitleLine(
                   subject: thread.subject,
                   isSticky: isSticky,
+                  lacksPermission: lacksPermission,
                   hasTag: hasTag,
                   tagName: thread.typeName,
                   typeId: typeId,
                   selectedTypeId: selectedTypeId,
                   onTypeFilter: canFilterType ? onTypeFilter : null,
                   isOnTintedCard: isSticky || selected,
-                  titleColor: onCardPrimary,
+                  titleColor: effectiveTitleColor,
                   pinColor: onCardSecondary,
                   scheme: scheme,
                   textTheme: textTheme,
@@ -292,12 +305,14 @@ class ThreadCard extends ConsumerWidget {
                 _MetaLine(
                   author: thread.author,
                   time: formatTimeAgo(thread.dateline),
+                  readPerm: readPerm,
+                  lacksPermission: lacksPermission,
                   views: formatCount(thread.views),
                   replyCount: thread.replies,
                   totalPages: totalPages,
                   metaStyle: metaStyle,
                   scheme: scheme,
-                  authorColor: onCardPrimary,
+                  authorColor: effectiveAuthorColor,
                   secondaryColor: onCardSecondary,
                   showPageChip: tokens.showPageChip,
                   onPageTap: tokens.showPageChip && totalPages > 1
@@ -375,6 +390,7 @@ class _TitleLine extends StatelessWidget {
   const _TitleLine({
     required this.subject,
     required this.isSticky,
+    required this.lacksPermission,
     required this.hasTag,
     required this.tagName,
     required this.typeId,
@@ -389,6 +405,7 @@ class _TitleLine extends StatelessWidget {
   });
   final String subject;
   final bool isSticky;
+  final bool lacksPermission;
   final bool hasTag;
   final String? tagName;
   final String? typeId;
@@ -414,12 +431,16 @@ class _TitleLine extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
     );
 
-    final pin = isSticky
+    final leadingIcon = isSticky
         ? Semantics(
             label: '置顶',
             child: Icon(Icons.push_pin, size: 13, color: pinColor),
           )
-        : null;
+        : lacksPermission
+            ? ExcludeSemantics(
+                child: Icon(Icons.lock_outline, size: 13, color: pinColor),
+              )
+            : null;
 
     final fullTagName = tagName ?? '';
     final displayTag =
@@ -439,18 +460,19 @@ class _TitleLine extends StatelessWidget {
           )
         : null;
 
+    final firstLineHeight =
+        (textTheme.titleSmall?.fontSize ?? 14) * tokens.titleHeight;
+
     if (tokens.inlineTag) {
-      final firstLineHeight =
-          (textTheme.titleSmall?.fontSize ?? 14) * tokens.titleHeight;
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (pin != null) ...[
+          if (leadingIcon != null) ...[
             Padding(
               padding: EdgeInsets.only(
                 top: (tokens.titleHeight * 14 - 13) / 2,
               ),
-              child: pin,
+              child: leadingIcon,
             ),
             const SizedBox(width: 4),
           ],
@@ -476,12 +498,12 @@ class _TitleLine extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (pin != null) ...[
+            if (leadingIcon != null) ...[
               Padding(
                 padding: EdgeInsets.only(
                   top: (tokens.titleHeight * 14 - 13) / 2,
                 ),
-                child: pin,
+                child: leadingIcon,
               ),
               const SizedBox(width: 4),
             ],
@@ -504,6 +526,8 @@ class _MetaLine extends StatelessWidget {
   const _MetaLine({
     required this.author,
     required this.time,
+    required this.readPerm,
+    required this.lacksPermission,
     required this.views,
     required this.replyCount,
     required this.totalPages,
@@ -518,6 +542,8 @@ class _MetaLine extends StatelessWidget {
   });
   final String author;
   final String time;
+  final int readPerm;
+  final bool lacksPermission;
   final String views;
   final int replyCount;
   final int totalPages;
@@ -571,6 +597,25 @@ class _MetaLine extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                if (readPerm > 0) ...[
+                  _MetaStat(
+                    icon: lacksPermission
+                        ? Icons.lock_outline
+                        : Icons.lock_open_outlined,
+                    value: '$readPerm',
+                    color: lacksPermission ? scheme.error : secondaryColor,
+                    textStyle: lacksPermission
+                        ? metaStyle?.copyWith(
+                            color: scheme.error,
+                            fontWeight: FontWeight.w500,
+                          )
+                        : metaStyle,
+                    semanticLabel: lacksPermission
+                        ? '需要阅读权限 $readPerm，当前权限不足'
+                        : '阅读权限 $readPerm',
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 _MetaStat(
                   icon: Icons.visibility_outlined,
                   value: views,

@@ -13,6 +13,7 @@ class Thread {
     this.typeId,
     this.typeName,
     this.displayOrder = 0,
+    this.readPerm = 0,
     this.lastPost,
     this.lastPoster,
   });
@@ -30,6 +31,7 @@ class Thread {
       typeId: json['typeid']?.toString(),
       typeName: json['typename']?.toString(),
       displayOrder: int.tryParse(json['displayorder']?.toString() ?? '') ?? 0,
+      readPerm: int.tryParse(json['readperm']?.toString() ?? '') ?? 0,
       lastPost: json['lastpost']?.toString(),
       lastPoster: json['lastposter']?.toString(),
     );
@@ -57,10 +59,12 @@ class Thread {
   final String? typeId;
   final String? typeName;
   final int displayOrder;
+  final int readPerm;
   final String? lastPost;
   final String? lastPoster;
 
   bool get isSticky => displayOrder > 0;
+  bool get hasReadPerm => readPerm > 0;
 
   Thread copyWith({
     String? tid,
@@ -74,6 +78,7 @@ class Thread {
     String? typeId,
     String? typeName,
     int? displayOrder,
+    int? readPerm,
     String? lastPost,
     String? lastPoster,
   }) {
@@ -89,6 +94,7 @@ class Thread {
       typeId: typeId ?? this.typeId,
       typeName: typeName ?? this.typeName,
       displayOrder: displayOrder ?? this.displayOrder,
+      readPerm: readPerm ?? this.readPerm,
       lastPost: lastPost ?? this.lastPost,
       lastPoster: lastPoster ?? this.lastPoster,
     );
@@ -103,5 +109,6 @@ class Thread {
         'views': views,
         'replies': replies,
         'fid': fid,
+        if (readPerm > 0) 'readperm': readPerm,
       };
 }

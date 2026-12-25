@@ -740,6 +740,7 @@ class _ForumThreadList extends ConsumerWidget {
                                     child: ThreadCard(
                                       key: ValueKey(thread.tid),
                                       thread: thread,
+                                      userReadAccess: state.userReadAccess,
                                       selected: thread.tid == selectedThreadId,
                                       onOpenThread: onOpenThread,
                                       selectedTypeId: state.selectedTypeId,

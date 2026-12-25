@@ -30,6 +30,7 @@ void main() {
     required ListDensity density,
     bool compactListFullBleed = false,
     Thread? thread,
+    int? userReadAccess,
     String? selectedTypeId,
     ThreadTypeFilterCallback? onTypeFilter,
     ReadingRecord? record,
@@ -53,6 +54,7 @@ void main() {
             width: 400,
             child: ThreadCard(
               thread: t,
+              userReadAccess: userReadAccess,
               selectedTypeId: selectedTypeId,
               onTypeFilter: onTypeFilter,
             ),
@@ -520,5 +522,65 @@ void main() {
     );
     final shape = card.shape as RoundedRectangleBorder;
     expect(shape.borderRadius, S1Shape.medium);
+  });
+
+  testWidgets('hides readPerm indicator when readPerm is 0', (tester) async {
+    await pumpCard(
+      tester,
+      density: ListDensity.standard,
+      thread: sampleThread.copyWith(readPerm: 0),
+      userReadAccess: 10,
+    );
+
+    expect(find.byIcon(Icons.lock_outline), findsNothing);
+    expect(find.byIcon(Icons.lock_open_outlined), findsNothing);
+  });
+
+  testWidgets(
+      'shows unlocked readPerm stat and primary title when user has access',
+      (tester) async {
+    final thread = sampleThread.copyWith(readPerm: 20);
+    await pumpCard(
+      tester,
+      density: ListDensity.compact,
+      thread: thread,
+      userReadAccess: 110,
+    );
+
+    expect(find.byIcon(Icons.lock_open_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.lock_outline), findsNothing);
+    expect(find.text('20'), findsOneWidget);
+
+    final ctx = tester.element(find.byType(ThreadCard));
+    final scheme = Theme.of(ctx).colorScheme;
+    final title = tester.widget<Text>(find.text(thread.subject));
+    expect(title.style?.color, scheme.onSurface);
+  });
+
+  testWidgets(
+      'shows locked readPerm stat in error tint and dims title when user lacks permission',
+      (tester) async {
+    final thread = sampleThread.copyWith(readPerm: 20);
+    await pumpCard(
+      tester,
+      density: ListDensity.standard,
+      thread: thread,
+      userReadAccess: 10,
+    );
+
+    // 标题前锁图标 + 元信息行锁图标
+    expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
+    expect(find.text('20'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('需要阅读权限 20，当前权限不足')),
+      findsOneWidget,
+    );
+
+    final ctx = tester.element(find.byType(ThreadCard));
+    final scheme = Theme.of(ctx).colorScheme;
+    final title = tester.widget<Text>(find.text(thread.subject));
+    expect(title.style?.color, scheme.onSurfaceVariant);
+    final permText = tester.widget<Text>(find.text('20'));
+    expect(permText.style?.color, scheme.error);
   });
 }

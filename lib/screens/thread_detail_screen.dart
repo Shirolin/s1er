@@ -1381,6 +1381,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                   : postsAsync.whenOrNull(
                         data: (s) => s.threadSubject != null
                             ? S1ClickRegion(
+                                semanticLabel: '查看完整标题：${s.threadSubject!}',
                                 onTap: () =>
                                     _showFullTitle(context, s.threadSubject!),
                                 child: Text(

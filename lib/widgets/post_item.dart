@@ -314,6 +314,7 @@ class _PostItemState extends ConsumerState<PostItem>
       button: true,
       label: widget.isShareSelected ? '取消选中楼层' : '选中楼层',
       child: S1ClickRegion(
+        excludeFromSemantics: true,
         onTap: widget.onShareSelectToggle,
         child: card,
       ),
@@ -637,6 +638,7 @@ class _PostItemState extends ConsumerState<PostItem>
       label: '查看 ${widget.post.author} 的资料',
       excludeSemantics: true,
       child: S1ClickRegion(
+        excludeFromSemantics: true,
         onTap: () => _showUserInfo(context, ref),
         child: WebAvatar(
           url: widget.post.avatar,

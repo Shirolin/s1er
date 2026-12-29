@@ -150,13 +150,15 @@ class _WindowButton extends StatefulWidget {
 
 class _WindowButtonState extends State<_WindowButton> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final highlighted = _hovered || _focused;
     final Color background;
     final Color foreground;
-    if (!_hovered) {
+    if (!highlighted) {
       background = Colors.transparent;
       foreground = scheme.onSurfaceVariant;
     } else if (widget.isClose) {
@@ -167,23 +169,52 @@ class _WindowButtonState extends State<_WindowButton> {
       foreground = scheme.onSurface;
     }
 
-    return Semantics(
-      label: widget.tooltip,
-      button: true,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => widget.onPressed(),
-          child: AnimatedContainer(
-            duration: S1Motion.rapid,
-            curve: S1Motion.standard,
-            width: 46,
-            height: S1WindowTitleBar.height,
-            color: background,
-            alignment: Alignment.center,
-            child: Icon(widget.icon, size: 16, color: foreground),
+    return Tooltip(
+      message: widget.tooltip,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: widget.tooltip,
+        button: true,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          onShowHoverHighlight: (hovered) {
+            if (_hovered != hovered) {
+              setState(() => _hovered = hovered);
+            }
+          },
+          onShowFocusHighlight: (focused) {
+            if (_focused != focused) {
+              setState(() => _focused = focused);
+            }
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onPressed();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onPressed(),
+            child: AnimatedContainer(
+              duration: S1Motion.rapid,
+              curve: S1Motion.standard,
+              width: 46,
+              height: S1WindowTitleBar.height,
+              decoration: BoxDecoration(
+                color: background,
+                border: _focused
+                    ? Border.all(
+                        color: widget.isClose ? scheme.onError : scheme.primary,
+                        width: 2,
+                      )
+                    : null,
+              ),
+              alignment: Alignment.center,
+              child: Icon(widget.icon, size: 16, color: foreground),
+            ),
           ),
         ),
       ),

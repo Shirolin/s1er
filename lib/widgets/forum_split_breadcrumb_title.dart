@@ -64,6 +64,7 @@ class ForumSplitBreadcrumbTitle extends StatelessWidget {
     final title = threadTitle;
     final breadcrumb = title == null || title.isEmpty
         ? S1ClickRegion(
+            semanticLabel: '返回版块 $forumLabel',
             onTap: onForumTap,
             child: Text(forumLabel, style: forumStyle, maxLines: 1),
           )
@@ -71,6 +72,7 @@ class ForumSplitBreadcrumbTitle extends StatelessWidget {
             children: [
               Flexible(
                 child: S1ClickRegion(
+                  semanticLabel: '返回版块 $forumLabel',
                   onTap: onForumTap,
                   child: Text(
                     forumLabel,
@@ -82,13 +84,17 @@ class ForumSplitBreadcrumbTitle extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text('›', style: separatorStyle),
+                child: ExcludeSemantics(
+                  child: Text('›', style: separatorStyle),
+                ),
               ),
               Flexible(
                 flex: 2,
                 child: Tooltip(
                   message: title,
+                  excludeFromSemantics: onThreadTap != null,
                   child: S1ClickRegion(
+                    semanticLabel: onThreadTap != null ? '查看完整标题：$title' : null,
                     onTap: onThreadTap,
                     child: Text(
                       title,

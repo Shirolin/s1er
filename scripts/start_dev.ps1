@@ -28,9 +28,34 @@ function Write-Message {
 
 # ── Sentry DSN（仅当 S1_SENTRY_DSN 非空时注入）──────────────
 $script:SentryDsn = $env:S1_SENTRY_DSN
+
+# ── 本地代理每会话共享令牌（避免未认证请求访问代理）──────────
+function New-ProxyAuthToken {
+    $bytes = [byte[]]::new(32)
+    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+    return [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
+
+$script:ProxyAuthToken = $null
+
+function Ensure-ProxyAuthToken {
+    if ($env:PROXY_AUTH_TOKEN) {
+        $script:ProxyAuthToken = $env:PROXY_AUTH_TOKEN
+    } elseif (-not $script:ProxyAuthToken) {
+        $script:ProxyAuthToken = New-ProxyAuthToken
+    }
+    return $script:ProxyAuthToken
+}
+
 function Start-Flutter {
-    param([string[]]$FlutterArgs)
+    param(
+        [string[]]$FlutterArgs,
+        [string]$ProxyToken = ''
+    )
     $allArgs = @($FlutterArgs)
+    if ($ProxyToken) {
+        $allArgs += @('--dart-define=PROXY_AUTH_TOKEN=' + $ProxyToken)
+    }
     if ($script:SentryDsn) {
         $allArgs += @('--dart-define=SENTRY_DSN=' + $script:SentryDsn)
     }
@@ -112,10 +137,12 @@ function Start-Proxy {
 
     $proxyLog = Join-Path $logDir "proxy_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
     $proxyErrLog = Join-Path $logDir "proxy_$(Get-Date -Format 'yyyyMMdd_HHmmss').err.log"
+    $proxyToken = Ensure-ProxyAuthToken
 
     Write-Message "Starting CORS Proxy on http://localhost:19080..." "Yellow"
     Write-Message "Proxy log: $proxyLog" "DarkGray"
-    $global:ProxyJob = Start-Process -FilePath 'dart' -ArgumentList 'run', 'scripts/proxy_server.dart' -PassThru -WindowStyle Hidden -RedirectStandardOutput $proxyLog -RedirectStandardError $proxyErrLog
+    $proxyArgs = @("--define=PROXY_AUTH_TOKEN=$proxyToken", 'run', 'scripts/proxy_server.dart')
+    $global:ProxyJob = Start-Process -FilePath 'dart' -ArgumentList $proxyArgs -PassThru -WindowStyle Hidden -RedirectStandardOutput $proxyLog -RedirectStandardError $proxyErrLog
     if ($proxyUrl) {
         Write-Message "Upstream proxy: $proxyUrl" "Cyan"
     }
@@ -133,10 +160,14 @@ function Stop-Proxy {
         Stop-Process -Id $global:ProxyJob.Id -Force -ErrorAction SilentlyContinue
         Write-Message "Proxy stopped" "Green"
     }
+    $script:ProxyAuthToken = $null
 }
 
 function Wait-FlutterAndPause {
-    param([string]$Device)
+    param(
+        [string]$Device,
+        [string]$ProxyToken = ''
+    )
 
     $runLog = New-RunLog
     Write-Message "Starting Flutter on $Device..." "Yellow"
@@ -154,7 +185,7 @@ function Wait-FlutterAndPause {
         $script:TranscriptActive = $false
     }
 
-    Start-Flutter @('run', '-d', $Device)
+    Start-Flutter -FlutterArgs @('run', '-d', $Device) -ProxyToken $ProxyToken
 
     if ($script:TranscriptActive) {
         Stop-Transcript -ErrorAction SilentlyContinue | Out-Null
@@ -178,21 +209,24 @@ do {
     switch ($choice) {
         '1' {
             Start-Proxy
-            Wait-FlutterAndPause 'chrome'
+            Wait-FlutterAndPause -Device 'chrome' -ProxyToken $script:ProxyAuthToken
             Stop-Proxy
             break
         }
         '2' {
             Start-Proxy
-            Wait-FlutterAndPause 'edge'
+            Wait-FlutterAndPause -Device 'edge' -ProxyToken $script:ProxyAuthToken
             Stop-Proxy
             break
         }
-        '3' { Wait-FlutterAndPause 'android'; break }
+        '3' { Wait-FlutterAndPause -Device 'android'; break }
         '4' {
             Start-Proxy
             Write-Host ''
             Write-Host 'Proxy running in background (logs in $logDir).' -ForegroundColor Yellow
+            if (-not $env:PROXY_AUTH_TOKEN) {
+                Write-Host 'Note: Set $env:PROXY_AUTH_TOKEN before launching to share the token with a separate Flutter Web process.' -ForegroundColor DarkYellow
+            }
             Write-Host 'Press Enter to stop proxy and return to menu...' -ForegroundColor Gray
             Read-Host
             Stop-Proxy

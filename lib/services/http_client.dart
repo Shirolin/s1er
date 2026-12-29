@@ -25,7 +25,8 @@ class S1HttpClient {
   S1HttpClient(this._ref)
       : _testContainer = null,
         _now = DateTime.now,
-        _delay = _defaultDelay;
+        _delay = _defaultDelay,
+        _jsonDecoder = jsonDecode;
 
   @visibleForTesting
   S1HttpClient.test(
@@ -35,12 +36,14 @@ class S1HttpClient {
     bool attachInterceptors = false,
     DateTime Function()? now,
     Future<void> Function(Duration)? delay,
+    Object? Function(String)? jsonDecoder,
   })  : _ref = null,
         _dio = dio,
         _cookieJar = cookieJar,
         _initialized = true,
         _now = now ?? DateTime.now,
-        _delay = delay ?? _defaultDelay {
+        _delay = delay ?? _defaultDelay,
+        _jsonDecoder = jsonDecoder ?? jsonDecode {
     if (attachInterceptors) {
       if (cookieJar != null) {
         _dio.interceptors.add(CookieManager(cookieJar));
@@ -58,6 +61,7 @@ class S1HttpClient {
   final ProviderContainer? _testContainer;
   final DateTime Function() _now;
   final Future<void> Function(Duration) _delay;
+  final Object? Function(String) _jsonDecoder;
   Future<void> _apiRateLimitQueue = Future.value();
   Future<void> _mediaRateLimitQueue = Future.value();
 
@@ -246,12 +250,15 @@ class S1HttpClient {
           );
           return;
         }
-        final formhash = FormhashExtractor.fromApiResponse(response.data);
-        if (formhash != null) {
-          _read(formhashProvider.notifier).update(formhash);
+        final inspectedData = _decodeJsonObjectResponseOnce(response);
+        if (inspectedData != null) {
+          final formhash = FormhashExtractor.fromApiResponse(inspectedData);
+          if (formhash != null) {
+            _read(formhashProvider.notifier).update(formhash);
+          }
+          _extractAndUpdateNotice(inspectedData);
+          _offerServerNotice(ServerNotice.fromResponseBody(inspectedData));
         }
-        _extractAndUpdateNotice(response.data);
-        _offerServerNotice(ServerNotice.fromResponseBody(response.data));
         handler.next(response);
       },
       onError: (error, handler) async {
@@ -534,6 +541,31 @@ class S1HttpClient {
       }
     } catch (e, st) {
       talker.handle(e, st, 'Fetch formhash from reply page failed');
+    }
+  }
+
+  /// 将 JSON 对象字符串响应体在拦截器内最多解码一次。
+  ///
+  /// 非 [ResponseType.plain] 请求会把解码后的 `Map<String, dynamic>` 回写到
+  /// `response.data`，避免下游 `ApiService.ensureJson` 再次 `jsonDecode`。
+  /// HTML、非 JSON 字符串与非法 JSON 均保持 `response.data` 原样；其中以 `{`
+  /// 开头却触发 [FormatException] 的响应体返回 `null`，避免后续辅助函数重复
+  /// 解码报错。
+  dynamic _decodeJsonObjectResponseOnce(Response<dynamic> response) {
+    final data = response.data;
+    if (data is! String) return data;
+    if (!data.trimLeft().startsWith('{')) return data;
+    try {
+      final decoded = _jsonDecoder(data);
+      if (decoded is Map<String, dynamic>) {
+        if (response.requestOptions.responseType != ResponseType.plain) {
+          response.data = decoded;
+        }
+        return decoded;
+      }
+      return data;
+    } on FormatException {
+      return null;
     }
   }
 

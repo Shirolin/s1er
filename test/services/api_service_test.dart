@@ -345,6 +345,102 @@ void main() {
       });
     });
 
+    group('hasThreadDetailData and hasThreadListData', () {
+      test(
+          'hasThreadDetailData checks Variables.postlist structure without constructing Post models',
+          () {
+        expect(DiscuzParser.hasThreadDetailData(<String, dynamic>{}), isFalse);
+        expect(
+          DiscuzParser.hasThreadDetailData({'Variables': 'not-a-map'}),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadDetailData({
+            'Variables': <String, dynamic>{},
+          }),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadDetailData({
+            'Variables': {'postlist': <dynamic>[]},
+          }),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadDetailData({
+            'Variables': {'postlist': <String, dynamic>{}},
+          }),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadDetailData({
+            'Variables': {
+              'postlist': [
+                {'pid': '1', 'message': 'hi'},
+              ],
+            },
+          }),
+          isTrue,
+        );
+        // Sentinel element that would throw TypeError if parsePostList ran.
+        expect(
+          DiscuzParser.hasThreadDetailData({
+            'Variables': {
+              'postlist': [1],
+            },
+          }),
+          isTrue,
+        );
+      });
+
+      test(
+          'hasThreadListData checks Variables.forum_threadlist structure without constructing Thread models',
+          () {
+        expect(DiscuzParser.hasThreadListData(<String, dynamic>{}), isFalse);
+        expect(
+          DiscuzParser.hasThreadListData({'Variables': 'not-a-map'}),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadListData({
+            'Variables': <String, dynamic>{},
+          }),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadListData({
+            'Variables': {'forum_threadlist': <dynamic>[]},
+          }),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadListData({
+            'Variables': {'forum_threadlist': <String, dynamic>{}},
+          }),
+          isFalse,
+        );
+        expect(
+          DiscuzParser.hasThreadListData({
+            'Variables': {
+              'forum_threadlist': [
+                {'tid': '1', 'subject': 'hello'},
+              ],
+            },
+          }),
+          isTrue,
+        );
+        // Sentinel element that would throw TypeError if parseThreadList ran.
+        expect(
+          DiscuzParser.hasThreadListData({
+            'Variables': {
+              'forum_threadlist': [1],
+            },
+          }),
+          isTrue,
+        );
+      });
+    });
+
     group('parsePostListAsync', () {
       // 锁定 isolate 分派策略：空/少量走同步，≥12 条走 compute（测试环境
       // 下 compute 在本 isolate 执行，仍能验证结果与分支选择）。

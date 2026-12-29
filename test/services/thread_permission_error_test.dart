@@ -8,6 +8,7 @@ import 'package:s1er/providers/post_provider.dart';
 import 'package:s1er/providers/reading_history_provider.dart';
 import 'package:s1er/providers/thread_open_intent_provider.dart';
 import 'package:s1er/services/api_service.dart';
+import 'package:s1er/services/discuz_parser.dart';
 import 'package:s1er/services/http_client.dart';
 import 'package:s1er/utils/error_handler.dart';
 
@@ -244,6 +245,64 @@ void main() {
         isFalse,
       );
     });
+
+    test(
+      'hasThreadDetailData and hasThreadListData return false for permission-blocked payloads',
+      () {
+        final blockedDetail = <String, dynamic>{
+          'Version': '4',
+          'Variables': {
+            'member_uid': '12345',
+            'thread': {'tid': '2000001', 'readperm': '20'},
+            'postlist': <dynamic>[],
+          },
+          'Message': {
+            'messageval': 'thread_nopermission//1',
+            'messagestr': '抱歉，本帖要求阅读权限高于 20 才能浏览',
+          },
+        };
+        final blockedList = <String, dynamic>{
+          'Version': '4',
+          'Variables': {
+            'member_uid': '12345',
+            'forum_threadlist': <dynamic>[],
+          },
+          'Message': {
+            'messageval': 'forum_nopermission',
+            'messagestr': '抱歉，您没有权限访问该版块',
+          },
+        };
+
+        expect(DiscuzParser.hasThreadDetailData(blockedDetail), isFalse);
+        expect(DiscuzParser.hasThreadListData(blockedList), isFalse);
+      },
+    );
+
+    test(
+      'getThreadDetail, fetchThreadReplies, and getThreadListRaw check structure without constructing models',
+      () async {
+        // Non-Map list items would throw TypeError if parsePostList/parseThreadList ran.
+        final detailApi = buildApi({
+          'Version': '4',
+          'Variables': {
+            'thread': {'tid': '2000001', 'replies': '88'},
+            'postlist': ['sentinel'],
+          },
+        });
+        final detail = await detailApi.getThreadDetail('2000001');
+        expect(DiscuzParser.hasThreadDetailData(detail), isTrue);
+        expect(await detailApi.fetchThreadReplies('2000001'), 88);
+
+        final listApi = buildApi({
+          'Version': '4',
+          'Variables': {
+            'forum_threadlist': ['sentinel'],
+          },
+        });
+        final listRaw = await listApi.getThreadListRaw('75');
+        expect(DiscuzParser.hasThreadListData(listRaw), isTrue);
+      },
+    );
   });
 }
 

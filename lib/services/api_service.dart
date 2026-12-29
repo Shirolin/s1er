@@ -562,7 +562,7 @@ class ApiService {
     );
     final response = await _httpClient.get(url);
     final json = ensureJson(response.data);
-    _throwIfNoDataBlocked(json, DiscuzParser.parseThreadList(json).isNotEmpty);
+    _throwIfNoDataBlocked(json, DiscuzParser.hasThreadListData(json));
     return json;
   }
 

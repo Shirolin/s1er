@@ -30,6 +30,66 @@
     });
   }
 
+  // —— 窄屏导航折叠菜单 ——
+  const navToggle = document.querySelector("[data-nav-toggle]");
+  const navPanel = document.querySelector("[data-nav-panel]");
+  const topNav = navToggle?.closest(".top__nav");
+
+  if (navToggle && navPanel && topNav) {
+    const navMedia = window.matchMedia("(max-width: 520px)");
+    topNav.dataset.navEnhanced = "true";
+
+    const setNavOpen = (open, { returnFocus = false } = {}) => {
+      navToggle.setAttribute("aria-expanded", String(open));
+      navToggle.setAttribute("aria-label", open ? "收起导航菜单" : "展开导航菜单");
+      navPanel.hidden = !open;
+      if (!open && returnFocus) navToggle.focus();
+    };
+
+    const syncNavMode = () => {
+      if (navMedia.matches) {
+        setNavOpen(false);
+      } else {
+        navToggle.setAttribute("aria-expanded", "false");
+        navToggle.setAttribute("aria-label", "展开导航菜单");
+        navPanel.hidden = false;
+      }
+    };
+
+    syncNavMode();
+    if (typeof navMedia.addEventListener === "function") {
+      navMedia.addEventListener("change", syncNavMode);
+    } else if (typeof navMedia.addListener === "function") {
+      navMedia.addListener(syncNavMode);
+    }
+
+    navToggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const open = navToggle.getAttribute("aria-expanded") !== "true";
+      setNavOpen(open);
+    });
+
+    navPanel.addEventListener("click", (event) => {
+      if (navMedia.matches && event.target.closest("a")) {
+        setNavOpen(false);
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      if (navMedia.matches && navToggle.getAttribute("aria-expanded") === "true") {
+        setNavOpen(false, { returnFocus: true });
+      }
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!navMedia.matches) return;
+      if (navToggle.getAttribute("aria-expanded") !== "true") return;
+      if (navToggle.contains(event.target) || navPanel.contains(event.target)) return;
+      setNavOpen(false);
+    });
+  }
+
   // —— 首屏帖子：引用进回复框 ——
   const heroBtns = [...document.querySelectorAll("[data-hero-quote]")];
   const heroLine = document.querySelector("[data-compose-line]");

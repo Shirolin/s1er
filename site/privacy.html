@@ -49,30 +49,45 @@
     <a class="skip-link" href="#main">跳到主要内容</a>
 
     <header class="top">
-        <a class="brand" href="index.html">
-          <img src="assets/branding/s1er_mark.png" width="28" height="28" alt="" />
-          <span>S1er</span>
-        </a>
-        <nav class="top__nav" aria-label="主导航">
+      <a class="brand" href="index.html">
+        <img src="assets/branding/s1er_mark.png" width="28" height="28" alt="" />
+        <span>S1er</span>
+      </a>
+      <nav class="top__nav" aria-label="主导航">
+        <button
+          class="top__toggle"
+          type="button"
+          data-nav-toggle
+          aria-expanded="false"
+          aria-controls="top-nav-links"
+          aria-label="展开导航菜单"
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span>菜单</span>
+        </button>
+        <div class="top__links" id="top-nav-links" data-nav-panel>
           <a href="index.html">首页</a>
           <a href="index.html#platforms">平台</a>
-          <button class="theme-btn" type="button" data-theme-toggle aria-pressed="false" aria-label="切换到浅色主题">
-            <svg class="theme-btn__sun" viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="10" cy="10" r="3.6" fill="currentColor" />
-              <g stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-                <path d="M10 1.8v2.1M10 16.1v2.1M1.8 10h2.1M16.1 10h2.1" />
-                <path d="m4.2 4.2 1.5 1.5M14.3 14.3l1.5 1.5M15.8 4.2l-1.5 1.5M5.7 14.3l-1.5 1.5" />
-              </g>
-            </svg>
-            <svg class="theme-btn__moon" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M15.6 12.4A6.4 6.4 0 0 1 7.6 4.4a7 7 0 1 0 8 8z" fill="currentColor" />
-            </svg>
-          </button>
-          <a class="btn btn--primary btn--sm" href="https://github.com/Shirolin/s1er/releases/latest" rel="noopener noreferrer">下载</a>
-        </nav>
-      </header>
+        </div>
+        <button class="theme-btn" type="button" data-theme-toggle aria-pressed="false" aria-label="切换到浅色主题">
+          <svg class="theme-btn__sun" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="3.6" fill="currentColor" />
+            <g stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+              <path d="M10 1.8v2.1M10 16.1v2.1M1.8 10h2.1M16.1 10h2.1" />
+              <path d="m4.2 4.2 1.5 1.5M14.3 14.3l1.5 1.5M15.8 4.2l-1.5 1.5M5.7 14.3l-1.5 1.5" />
+            </g>
+          </svg>
+          <svg class="theme-btn__moon" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M15.6 12.4A6.4 6.4 0 0 1 7.6 4.4a7 7 0 1 0 8 8z" fill="currentColor" />
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="https://github.com/Shirolin/s1er/releases/latest" rel="noopener noreferrer">下载</a>
+      </nav>
+    </header>
 
-    <main class="privacy-main" id="main">
+    <main class="privacy-main" id="main" tabindex="-1">
       <h1>隐私政策</h1>
       <p class="updated">最后更新：2026-07-18</p>
 

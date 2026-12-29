@@ -86,4 +86,15 @@ void main() {
     expect(persisted, hasLength(1));
     expect(persisted.first.subject, 'second');
   });
+
+  test('load cancels pending debounced reading writes', () async {
+    local.putReadingRecord('u1', _sampleRecord(subject: 'stale'));
+
+    await local.load();
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+
+    final persisted = await db.select(db.readingHistories).get();
+    expect(persisted, isEmpty);
+    expect(local.readingHistory, isEmpty);
+  });
 }

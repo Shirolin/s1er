@@ -48,6 +48,8 @@ class AppLocalData {
 
   /// Test helper: essentials + all lazy tables (always reloads from DB).
   Future<void> load() async {
+    cancelPendingReadingWrites();
+    await _awaitPendingBlacklistWrites();
     await loadEssentials();
     _readingHistoryLoaded = false;
     _pollVotesLoaded = false;
@@ -60,20 +62,41 @@ class AppLocalData {
 
   Future<void> ensureReadingHistoryLoaded() async {
     if (_readingHistoryLoaded) return;
-    _readingHistoryLoad ??= _loadReadingHistory();
-    await _readingHistoryLoad;
+    final future = _readingHistoryLoad ??= _loadReadingHistory();
+    try {
+      await future;
+    } catch (_) {
+      if (identical(_readingHistoryLoad, future)) {
+        _readingHistoryLoad = null;
+      }
+      rethrow;
+    }
   }
 
   Future<void> ensurePollVotesLoaded() async {
     if (_pollVotesLoaded) return;
-    _pollVotesLoad ??= _loadPollVotes();
-    await _pollVotesLoad;
+    final future = _pollVotesLoad ??= _loadPollVotes();
+    try {
+      await future;
+    } catch (_) {
+      if (identical(_pollVotesLoad, future)) {
+        _pollVotesLoad = null;
+      }
+      rethrow;
+    }
   }
 
   Future<void> ensureBlacklistLoaded() async {
     if (_blacklistLoaded) return;
-    _blacklistLoad ??= _loadBlacklist();
-    await _blacklistLoad;
+    final future = _blacklistLoad ??= _loadBlacklist();
+    try {
+      await future;
+    } catch (_) {
+      if (identical(_blacklistLoad, future)) {
+        _blacklistLoad = null;
+      }
+      rethrow;
+    }
   }
 
   Future<void> ensureAllLoaded() async {
@@ -213,6 +236,14 @@ class AppLocalData {
             readCount: Value(record.readCount),
           ),
         );
+  }
+
+  void cancelPendingReadingWrites() {
+    for (final timer in _pendingReadingWrites.values) {
+      timer.cancel();
+    }
+    _pendingReadingWrites.clear();
+    _pendingReadingRecords.clear();
   }
 
   Future<void> flushPendingWrites() async {

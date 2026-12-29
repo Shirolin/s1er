@@ -195,6 +195,7 @@ class S1BackupService {
   }
 
   Future<S1BackupImportResult> importPayload(S1BackupPayload payload) async {
+    _local.cancelPendingReadingWrites();
     await _local.ensureAllLoaded();
     var settingsApplied = 0;
     var historyUpserts = 0;

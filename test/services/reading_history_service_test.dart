@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:s1er/models/reading_record.dart';
 import 'package:s1er/services/app_database.dart';
 import 'package:s1er/services/app_local_data.dart';
 import 'package:s1er/services/reading_history_service.dart';
@@ -190,5 +191,163 @@ void main() {
 
     expect(guest.getRecord('42'), isNull);
     expect(user.getRecord('42'), isNotNull);
+  });
+
+  test(
+      'migrateGuestRecords merges overlapping records without lowering progress',
+      () {
+    local.putReadingRecord(
+      '10001',
+      ReadingRecord(
+        tid: '42',
+        subject: 'old title',
+        author: 'alice',
+        fid: '4',
+        lastReadPage: 6,
+        lastReadFloor: 180,
+        totalPages: 10,
+        totalReplies: 280,
+        perPage: 30,
+        lastReadAt: 2000,
+        firstReadAt: 1500,
+        readCount: 4,
+      ),
+    );
+    local.putReadingRecord(
+      'guest',
+      ReadingRecord(
+        tid: '42',
+        subject: 'new title',
+        author: 'alice',
+        fid: '4',
+        lastReadPage: 1,
+        lastReadFloor: 12,
+        totalPages: 12,
+        totalReplies: 320,
+        perPage: 30,
+        lastReadAt: 3000,
+        firstReadAt: 1000,
+        readCount: 2,
+      ),
+    );
+
+    final user = ReadingHistoryService(local, '10001');
+    user.migrateGuestRecords('10001');
+
+    expect(service('guest').getRecord('42'), isNull);
+    final merged = user.getRecord('42');
+    expect(merged, isNotNull);
+    expect(merged!.lastReadFloor, 180);
+    expect(merged.lastReadPage, pageForFloor(180, perPage: 30));
+    expect(merged.lastReadAt, 3000);
+    expect(merged.firstReadAt, 1000);
+    expect(merged.readCount, 6);
+    expect(merged.subject, 'new title');
+    expect(merged.totalPages, 12);
+    expect(merged.totalReplies, 320);
+  });
+
+  test(
+      'migrateGuestRecords keeps higher guest floor and earliest non-zero firstReadAt',
+      () {
+    local.putReadingRecord(
+      '10001',
+      ReadingRecord(
+        tid: '77',
+        subject: 'account title',
+        author: 'bob',
+        fid: '6',
+        lastReadPage: 1,
+        lastReadFloor: 15,
+        totalPages: 5,
+        totalReplies: 120,
+        perPage: 40,
+        lastReadAt: 5000,
+        firstReadAt: 0,
+        readCount: 3,
+      ),
+    );
+    local.putReadingRecord(
+      'guest',
+      ReadingRecord(
+        tid: '77',
+        subject: 'guest title',
+        author: 'bob',
+        fid: '6',
+        lastReadPage: 3,
+        lastReadFloor: 95,
+        totalPages: 5,
+        totalReplies: 120,
+        perPage: 40,
+        lastReadAt: 4000,
+        firstReadAt: 1200,
+        readCount: 1,
+      ),
+    );
+
+    final user = ReadingHistoryService(local, '10001');
+    user.migrateGuestRecords('10001');
+
+    final merged = user.getRecord('77');
+    expect(merged, isNotNull);
+    expect(merged!.lastReadFloor, 95);
+    expect(merged.lastReadPage, pageForFloor(95, perPage: 40));
+    expect(merged.lastReadAt, 5000);
+    expect(merged.firstReadAt, 1200);
+    expect(merged.readCount, 4);
+  });
+
+  test('migrateGuestRecords evicts oldest records to stay within maxRecords',
+      () {
+    for (var i = 0; i < ReadingHistoryService.maxRecords; i++) {
+      local.putReadingRecord(
+        '10001',
+        ReadingRecord(
+          tid: 'u$i',
+          subject: 'user $i',
+          author: 'a',
+          fid: '4',
+          lastReadPage: 1,
+          lastReadFloor: 1,
+          totalPages: 1,
+          totalReplies: 0,
+          perPage: 30,
+          lastReadAt: 1000 + i,
+          firstReadAt: 1000 + i,
+          readCount: 1,
+        ),
+      );
+    }
+    for (var i = 0; i < 3; i++) {
+      local.putReadingRecord(
+        'guest',
+        ReadingRecord(
+          tid: 'g$i',
+          subject: 'guest $i',
+          author: 'a',
+          fid: '4',
+          lastReadPage: 1,
+          lastReadFloor: 10,
+          totalPages: 1,
+          totalReplies: 0,
+          perPage: 30,
+          lastReadAt: 10000 + i,
+          firstReadAt: 10000 + i,
+          readCount: 1,
+        ),
+      );
+    }
+
+    final user = ReadingHistoryService(local, '10001');
+    user.migrateGuestRecords('10001');
+
+    expect(user.count, ReadingHistoryService.maxRecords);
+    expect(user.getRecord('u0'), isNull);
+    expect(user.getRecord('u1'), isNull);
+    expect(user.getRecord('u2'), isNull);
+    expect(user.getRecord('u3'), isNotNull);
+    expect(user.getRecord('g0'), isNotNull);
+    expect(user.getRecord('g1'), isNotNull);
+    expect(user.getRecord('g2'), isNotNull);
   });
 }

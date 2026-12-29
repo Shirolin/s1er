@@ -136,12 +136,17 @@ class _ComposeImageChipAvatar extends StatelessWidget {
     }
 
     final url = platformImageUrl(image.previewUrl!.trim(), isWeb: kIsWeb);
+    final cacheWidth = math.max(
+      1,
+      (_size * MediaQuery.devicePixelRatioOf(context)).round(),
+    );
     return ClipOval(
       child: CachedNetworkImage(
         imageUrl: url,
         cacheManager: s1ImageCacheManager,
         width: _size,
         height: _size,
+        memCacheWidth: cacheWidth,
         fit: BoxFit.cover,
         fadeInDuration: Duration.zero,
         fadeOutDuration: Duration.zero,

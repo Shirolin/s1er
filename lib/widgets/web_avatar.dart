@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -39,11 +41,14 @@ class WebAvatar extends ConsumerStatefulWidget {
 class _WebAvatarState extends ConsumerState<WebAvatar> {
   bool _userRequestedLoad = false;
   bool? _hasDiskCache;
+  String? _probingUrl;
 
   @override
   void initState() {
     super.initState();
-    _checkDiskCache();
+    if (!_shouldAutoLoad()) {
+      _checkDiskCache();
+    }
   }
 
   @override
@@ -52,18 +57,29 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
     if (oldWidget.url != widget.url) {
       _userRequestedLoad = false;
       _hasDiskCache = null;
-      _checkDiskCache();
+      _probingUrl = null;
+      if (!_shouldAutoLoad()) {
+        _checkDiskCache();
+      }
     }
   }
 
   Future<void> _checkDiskCache() async {
     final url = widget.url;
-    if (url == null || url.isEmpty || kIsWeb) {
-      if (mounted) setState(() => _hasDiskCache = false);
+    if (url == null || url.isEmpty || kIsWeb || _shouldAutoLoad()) {
       return;
     }
-    final cached = await hasCachedImage(url);
-    if (mounted) setState(() => _hasDiskCache = cached);
+    if (_probingUrl == url) return;
+    _probingUrl = url;
+    try {
+      final cached = await hasCachedImage(url);
+      if (!mounted || widget.url != url) return;
+      setState(() => _hasDiskCache = cached);
+    } finally {
+      if (_probingUrl == url) {
+        _probingUrl = null;
+      }
+    }
   }
 
   bool _shouldAutoLoad() {
@@ -78,6 +94,14 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
     );
   }
 
+  void _onPolicyChanged() {
+    if (_shouldAutoLoad()) {
+      setState(() {});
+    } else if (_hasDiskCache == null) {
+      _checkDiskCache();
+    }
+  }
+
   void _requestLoad() {
     setState(() => _userRequestedLoad = true);
   }
@@ -90,13 +114,12 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
 
     ref.listen(
       settingsProvider.select((s) => s.avatarLoadPolicy),
-      (previous, next) {
-        if (_shouldAutoLoad()) setState(() {});
-      },
+      (previous, next) => _onPolicyChanged(),
     );
-    ref.listen(wifiConnectedProvider, (previous, next) {
-      if (_shouldAutoLoad()) setState(() {});
-    });
+    ref.listen(
+      wifiConnectedProvider,
+      (previous, next) => _onPolicyChanged(),
+    );
 
     final canLoad = _hasDiskCache == true || _shouldAutoLoad();
     if (!canLoad) {
@@ -108,12 +131,17 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
 
     final imageUrl = kIsWeb ? WebAvatar._proxyUrl(widget.url!) : widget.url!;
     final size = widget.radius * 2;
+    final cacheWidth = math.max(
+      1,
+      (size * MediaQuery.devicePixelRatioOf(context)).round(),
+    );
     return ClipOval(
       child: kIsWeb
           ? Image.network(
               imageUrl,
               width: size,
               height: size,
+              cacheWidth: cacheWidth,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => _fallback(context),
             )
@@ -122,6 +150,7 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
               cacheManager: s1ImageCacheManager,
               width: size,
               height: size,
+              memCacheWidth: cacheWidth,
               fit: BoxFit.cover,
               errorWidget: (_, __, ___) => _fallback(context),
             ),

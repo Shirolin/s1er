@@ -1,5 +1,6 @@
 import '../widgets/s1_ink_well.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:cached_network_image/cached_network_image.dart';

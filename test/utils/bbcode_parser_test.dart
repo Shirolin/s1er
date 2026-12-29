@@ -286,4 +286,142 @@ void main() {
       expect(BbcodeParser.parse('Paragraph<br/>'), equals('Paragraph'));
     });
   });
+
+  group('single-pass DOM normalization and static regex guardrails', () {
+    test(
+        'handles nested div.reply_wrap, ratelog removal, form/media flattening, '
+        'mixed anchor images, and sequential data-image-index in one pass', () {
+      const input = '<div class="reply_wrap">'
+          '<font size="2"><a href="forum.php?mod=redirect&amp;goto=findpost&amp;pid=101&amp;ptid=202">'
+          'OuterUser 发表于 2026-7-20 12:00</a></font><br/>'
+          '<div class="reply_wrap">'
+          '<font color="#999999">InnerUser 发表于 2026-7-20 11:00</font><br/>'
+          'Inner text <img src="https://example.com/quote-img.png" />'
+          '</div>'
+          'Outer text'
+          '</div>'
+          '<div class="img"><a href="https://img.stage1st.com/forum/202609/04/full.png">'
+          '<img src="https://img.stage1st.com/forum/202609/04/full.png.thumb.jpg" /></a></div>'
+          '<a href="https://example.com/item">查看详情'
+          '<img src="https://p.sda1.dev/1/inline.jpg" /></a>'
+          '<img src="https://static.stage1st.com/image/smiley/face2017/001.png" />'
+          '<a href="forum.php?mod=viewthread&amp;tid=1&amp;from=album" class="orange">'
+          '<img src="https://img.stage1st.com/forum/202609/04/album.png" /></a>'
+          '<input type="text" placeholder="search" />'
+          '<button>提交</button>'
+          '<select><option>opt1</option></select>'
+          '<textarea>笔记</textarea>'
+          '<iframe src="https://example.com/embed"></iframe>'
+          '<video src="https://example.com/v.mp4"></video>'
+          '<h3 class="psth xs1">评分</h3>'
+          '<div id="ratelog_99999"><ul class="post_box cl"><li>鹅 +2</li></ul></div>';
+
+      final counter = PostImageIndexCounter();
+      final parsed = BbcodeParser.parse(input, imageIndexCounter: counter);
+
+      // Nested div.reply_wrap converted to blockquote with depth classes & headers.
+      expect(parsed, contains('<blockquote class="reply_wrap quote-depth-1">'));
+      expect(parsed, contains('<blockquote class="reply_wrap quote-depth-2">'));
+      expect(
+        parsed,
+        contains(
+          '<quote-header author="OuterUser 发表于 2026-7-20 12:00" '
+          'href="forum.php?mod=redirect&amp;goto=findpost&amp;pid=101&amp;ptid=202"></quote-header>',
+        ),
+      );
+      expect(
+        parsed,
+        contains(
+          '<quote-header author="InnerUser 发表于 2026-7-20 11:00" href=""></quote-header>',
+        ),
+      );
+      expect(parsed, contains('Inner text'));
+      expect(parsed, contains('Outer text'));
+
+      // RateLog removed.
+      expect(parsed, isNot(contains('ratelog_99999')));
+      expect(parsed, isNot(contains('评分')));
+      expect(parsed, isNot(contains('鹅 +2')));
+
+      // Form & media tags stripped or flattened to text.
+      expect(parsed, isNot(contains('<input')));
+      expect(parsed, isNot(contains('<button')));
+      expect(parsed, isNot(contains('<select')));
+      expect(parsed, isNot(contains('<option')));
+      expect(parsed, isNot(contains('<textarea')));
+      expect(parsed, isNot(contains('<iframe')));
+      expect(parsed, isNot(contains('<video')));
+      expect(parsed, contains('提交'));
+      expect(parsed, contains('opt1'));
+      expect(parsed, contains('笔记'));
+
+      // No raw <img> tags left; emoticon does not consume an image index.
+      expect(parsed, isNot(contains('<img')));
+      expect(parsed, contains('class="emoticon"'));
+
+      // Mixed anchor preserves text link and lifts its post-image span after </a>.
+      expect(parsed, contains('<a href="https://example.com/item">查看详情</a>'));
+      final mixedAnchorEnd = parsed.indexOf('查看详情</a>');
+      final liftedImgPos =
+          parsed.indexOf('data-preview="https://p.sda1.dev/1/inline.jpg"');
+      expect(liftedImgPos, greaterThan(mixedAnchorEnd));
+
+      // Album-only anchor unwrapped.
+      expect(parsed, isNot(contains('from=album')));
+
+      // Sequential data-image-index assigned in document order.
+      final idx0 = parsed.indexOf('data-image-index="0"');
+      final idx1 = parsed.indexOf('data-image-index="1"');
+      final idx2 = parsed.indexOf('data-image-index="2"');
+      final idx3 = parsed.indexOf('data-image-index="3"');
+      expect(idx0, greaterThanOrEqualTo(0));
+      expect(idx1, greaterThan(idx0));
+      expect(idx2, greaterThan(idx1));
+      expect(idx3, greaterThan(idx2));
+      expect(counter.assignedCount, 4);
+      expect(BbcodeParser.countPostImages(parsed), 4);
+    });
+
+    test(
+        'BbcodeParser and BbcodeRenderer contain no inline RegExp allocations '
+        'inside hot methods', () {
+      final parserSource =
+          File('lib/utils/bbcode_parser.dart').readAsStringSync();
+      final parserLines = parserSource.split('\n');
+      for (var i = 0; i < parserLines.length; i++) {
+        final line = parserLines[i];
+        if (!line.contains('RegExp(')) continue;
+        final prevLine = i > 0 ? parserLines[i - 1] : '';
+        final isStaticFinal = line.contains('static final ') ||
+            (prevLine.contains('static final ') &&
+                !prevLine.trimRight().endsWith(';'));
+        expect(
+          isStaticFinal,
+          isTrue,
+          reason:
+              'Inline RegExp found in lib/utils/bbcode_parser.dart:${i + 1}: $line',
+        );
+      }
+
+      final rendererSource =
+          File('lib/widgets/bbcode_renderer.dart').readAsStringSync();
+      final rendererLines = rendererSource.split('\n');
+      for (var i = 0; i < rendererLines.length; i++) {
+        final line = rendererLines[i];
+        if (!line.contains('RegExp(')) continue;
+        final prevLine = i > 0 ? rendererLines[i - 1] : '';
+        final isHoisted = line.startsWith('final ') ||
+            line.contains('static final ') ||
+            ((prevLine.startsWith('final ') ||
+                    prevLine.contains('static final ')) &&
+                !prevLine.trimRight().endsWith(';'));
+        expect(
+          isHoisted,
+          isTrue,
+          reason:
+              'Inline RegExp found in lib/widgets/bbcode_renderer.dart:${i + 1}: $line',
+        );
+      }
+    });
+  });
 }

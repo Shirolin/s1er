@@ -5,6 +5,7 @@ import '../models/private_message.dart';
 import '../models/pm_send_result.dart';
 import '../services/api_service.dart';
 import 'api_service_provider.dart';
+import 'async_request_guard.dart';
 import 'auth_provider.dart';
 import 'blacklist_provider.dart';
 
@@ -49,22 +50,28 @@ class PmConversationState {
   }
 }
 
-class PmConversationNotifier extends AsyncNotifier<PmConversationState> {
+class PmConversationNotifier extends AsyncNotifier<PmConversationState>
+    with AsyncRequestGuard {
   PmConversationNotifier(this.touid);
 
   final String touid;
 
   @override
-  Future<PmConversationState> build() {
+  Future<PmConversationState> build() async {
     final blocked = ref.watch(
       blacklistHasScopeProvider(
         (uid: touid, scope: BlacklistRecord.scopePm),
       ),
     );
+    final token = nextRequestToken();
     if (blocked) {
-      return Future.value(const PmConversationState(isBlocked: true));
+      return const PmConversationState(isBlocked: true);
     }
-    return _loadPage(1);
+    final loaded = await _loadPage(1);
+    if (!isRequestActive(token) && ref.mounted) {
+      return state.asData?.value ?? loaded;
+    }
+    return loaded;
   }
 
   ApiService get _apiService => ref.read(apiServiceProvider);
@@ -79,17 +86,24 @@ class PmConversationNotifier extends AsyncNotifier<PmConversationState> {
   }
 
   Future<void> goToPage(int page) async {
+    final token = nextRequestToken();
     final previous = state.asData?.value;
-    state = await AsyncValue.guard(() => _loadPage(page));
-    if (state.hasError && previous != null) {
+    final next = await AsyncValue.guard(() => _loadPage(page));
+    if (!isRequestActive(token)) return;
+    if (next.hasError && previous != null) {
       state = AsyncValue.data(previous);
+      return;
     }
+    state = next;
   }
 
   Future<void> refresh() async {
+    final token = nextRequestToken();
     final page = state.asData?.value.currentPage ?? 1;
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _loadPage(page));
+    final next = await AsyncValue.guard(() => _loadPage(page));
+    if (!isRequestActive(token)) return;
+    state = next;
   }
 
   Future<PmSendResult> sendMessage(String message) async {
@@ -116,6 +130,7 @@ class PmConversationNotifier extends AsyncNotifier<PmConversationState> {
       touid: touid,
       message: message,
     );
+    if (!ref.mounted) return result;
     final latest = state.asData?.value ?? current;
     if (latest != null) {
       state = AsyncValue.data(
@@ -127,10 +142,11 @@ class PmConversationNotifier extends AsyncNotifier<PmConversationState> {
       );
     }
     if (result.isSuccess) {
-      try {
-        state = AsyncValue.data(await _loadPage(1));
-      } catch (_) {
-        // 发送已经成功；会话刷新失败不回滚发送结果。
+      // 发送已经成功；会话刷新失败或被后续请求覆盖不回滚发送结果。
+      final reloadToken = nextRequestToken();
+      final reloaded = await AsyncValue.guard(() => _loadPage(1));
+      if (!reloaded.hasError && isRequestActive(reloadToken)) {
+        state = reloaded;
       }
     }
     return result;

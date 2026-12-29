@@ -7,6 +7,7 @@ import '../models/search_result.dart';
 import '../services/api_service.dart';
 import '../utils/error_handler.dart';
 import 'api_service_provider.dart';
+import 'async_request_guard.dart';
 
 /// Discuz `allowsearch` 常见间隔；客户端提交冷却，降低连点触发限流。
 const searchSubmitCooldown = Duration(seconds: 60);
@@ -101,11 +102,12 @@ class SearchUiState {
   }
 }
 
-class SearchNotifier extends Notifier<SearchUiState> {
+class SearchNotifier extends Notifier<SearchUiState> with AsyncRequestGuard {
   Timer? _cooldownTimer;
 
   @override
   SearchUiState build() {
+    invalidatePendingRequests();
     ref.onDispose(() => _cooldownTimer?.cancel());
     return const SearchUiState();
   }
@@ -114,6 +116,7 @@ class SearchNotifier extends Notifier<SearchUiState> {
 
   void setType(SearchType type) {
     if (type == state.type) return;
+    invalidatePendingRequests();
     state = SearchUiState(
       type: type,
       cooldownRemainingSeconds: state.cooldownRemainingSeconds,
@@ -125,6 +128,7 @@ class SearchNotifier extends Notifier<SearchUiState> {
   }
 
   void clearAdvancedFilters() {
+    invalidatePendingRequests();
     state = state.copyWith(
       forumQuery: state.forumQuery.copyWith(
         author: '',
@@ -141,6 +145,7 @@ class SearchNotifier extends Notifier<SearchUiState> {
       currentPage: 1,
       totalPages: 1,
       pageHref: '',
+      isLoading: false,
       hasSearched: false,
       clearError: true,
     );
@@ -191,6 +196,8 @@ class SearchNotifier extends Notifier<SearchUiState> {
     required ForumSearchQuery? forumQuery,
     required String? userQuery,
   }) async {
+    final token = nextRequestToken();
+    final searchType = state.type;
     state = state.copyWith(
       isLoading: true,
       clearError: true,
@@ -200,14 +207,17 @@ class SearchNotifier extends Notifier<SearchUiState> {
     );
 
     try {
-      if (state.type == SearchType.forum) {
+      if (searchType == SearchType.forum) {
         final page = await _api.searchForum(query: forumQuery!);
+        if (!isRequestActive(token)) return;
         _applyForumPage(page, query: query, startCooldown: true);
       } else {
         final page = await _api.searchUser(query: userQuery!);
+        if (!isRequestActive(token)) return;
         _applyUserPage(page, query: query);
       }
     } on LoginRequiredException catch (e) {
+      if (!isRequestActive(token)) return;
       state = state.copyWith(
         isLoading: false,
         error: e,
@@ -215,6 +225,7 @@ class SearchNotifier extends Notifier<SearchUiState> {
         userHits: const [],
       );
     } catch (e, st) {
+      if (!isRequestActive(token)) return;
       state = state.copyWith(
         isLoading: false,
         error: friendlyError(e, '搜索', st),
@@ -237,14 +248,18 @@ class SearchNotifier extends Notifier<SearchUiState> {
       return const SearchGoToPageFailure('无法翻页，请重新搜索');
     }
 
+    final token = nextRequestToken();
     final previous = state;
+    final forumQuery = state.forumQuery;
+    final pageHref = state.pageHref.isEmpty ? null : state.pageHref;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final result = await _api.searchForum(
-        query: state.forumQuery,
+        query: forumQuery,
         page: page,
-        pageHref: state.pageHref.isEmpty ? null : state.pageHref,
+        pageHref: pageHref,
       );
+      if (!isRequestActive(token)) return const SearchGoToPageSuccess();
       if (result.hasError) {
         state = previous.copyWith(isLoading: false);
         return SearchGoToPageFailure(result.error!);
@@ -252,12 +267,14 @@ class SearchNotifier extends Notifier<SearchUiState> {
       _applyForumPage(result, query: query, startCooldown: false);
       return const SearchGoToPageSuccess();
     } on LoginRequiredException {
+      if (!isRequestActive(token)) return const SearchGoToPageSuccess();
       state = previous.copyWith(isLoading: false);
       return const SearchGoToPageFailure(
         '请先登录后重试',
         loginRequired: true,
       );
     } catch (e, st) {
+      if (!isRequestActive(token)) return const SearchGoToPageSuccess();
       state = previous.copyWith(isLoading: false);
       return SearchGoToPageFailure(friendlyError(e, '搜索翻页', st));
     }
@@ -337,6 +354,10 @@ class SearchNotifier extends Notifier<SearchUiState> {
       cooldownRemainingSeconds: searchSubmitCooldown.inSeconds,
     );
     _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!ref.mounted) {
+        timer.cancel();
+        return;
+      }
       final remaining = state.cooldownRemainingSeconds - 1;
       if (remaining <= 0) {
         timer.cancel();

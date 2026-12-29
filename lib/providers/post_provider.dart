@@ -15,6 +15,7 @@ import '../services/talker.dart';
 import '../utils/quote_recovery_helper.dart';
 import '../utils/thread_navigation.dart';
 import 'api_service_provider.dart';
+import 'async_request_guard.dart';
 import 'pinned_threads_provider.dart';
 import 'reading_history_provider.dart';
 import 'settings_provider.dart';
@@ -108,7 +109,7 @@ final pollVoteCacheProvider =
   return PollVoteCache(ref.watch(localDataProvider), uid);
 });
 
-class PostNotifier extends AsyncNotifier<PostListState> {
+class PostNotifier extends AsyncNotifier<PostListState> with AsyncRequestGuard {
   PostNotifier(this.tid);
 
   final String tid;
@@ -121,6 +122,7 @@ class PostNotifier extends AsyncNotifier<PostListState> {
   Future<PostListState> build() async {
     // 与读帖同生命周期挂住评分 provider；select 常量避免 merge 触发本 Notifier 重建。
     ref.watch(threadRateLogsProvider(tid).select((_) => null));
+    final token = nextRequestToken();
 
     final intent = ref.read(threadOpenIntentProvider(tid));
     final mode = intent?.mode ?? ThreadOpenMode.resume;
@@ -128,20 +130,30 @@ class PostNotifier extends AsyncNotifier<PostListState> {
     if (mode == ThreadOpenMode.post) {
       final pid = intent?.pid;
       if (pid != null && pid.isNotEmpty) {
-        return _openByPid(pid);
+        final loaded = await _openByPid(pid, token: token);
+        if (!isRequestActive(token) && ref.mounted) {
+          return state.asData?.value ?? loaded;
+        }
+        return loaded;
       }
     }
 
     if (mode == ThreadOpenMode.page) {
       final page = resolveThreadInitialPage(intent: intent, record: null);
-      final loaded = await _loadPage(page);
+      final loaded = await _loadPage(page, token: token);
+      if (!isRequestActive(token) && ref.mounted) {
+        return state.asData?.value ?? loaded;
+      }
       return loaded.copyWith(openScrollTarget: const ScrollToPageTop());
     }
 
     // resume
     final record = ref.read(readingRecordProvider(tid));
     var page = resolveThreadInitialPage(intent: intent, record: record);
-    var loaded = await _loadPage(page);
+    var loaded = await _loadPage(page, token: token);
+    if (!isRequestActive(token)) {
+      return ref.mounted ? (state.asData?.value ?? loaded) : loaded;
+    }
 
     // B3：列表未提供 live 回复数、且 API 发现更多未读时再校正一页。
     if (record != null &&
@@ -155,7 +167,10 @@ class PostNotifier extends AsyncNotifier<PostListState> {
       final needsCorrection = loaded.currentPage != targetPage &&
           (listLive == null || listLive < loaded.totalReplies);
       if (needsCorrection) {
-        loaded = await _loadPage(targetPage);
+        loaded = await _loadPage(targetPage, token: token);
+        if (!isRequestActive(token)) {
+          return ref.mounted ? (state.asData?.value ?? loaded) : loaded;
+        }
       }
     }
 
@@ -168,10 +183,12 @@ class PostNotifier extends AsyncNotifier<PostListState> {
     return loaded.copyWith(openScrollTarget: scrollTarget);
   }
 
-  Future<PostListState> _openByPid(String pid) async {
+  Future<PostListState> _openByPid(String pid, {required int token}) async {
     try {
       final page = await _apiService.locatePostPage(tid, pid);
-      final loaded = await _loadPage(page);
+      if (!isRequestActive(token)) return PostListState();
+      final loaded = await _loadPage(page, token: token);
+      if (!isRequestActive(token)) return loaded;
       final found = loaded.posts.any((p) => p.pid == pid);
       if (!found) {
         return loaded.copyWith(
@@ -184,9 +201,12 @@ class PostNotifier extends AsyncNotifier<PostListState> {
         clearLocateError: true,
       );
     } catch (e, st) {
-      if (!ref.mounted) rethrow;
+      if (!isRequestActive(token)) {
+        if (!ref.mounted) rethrow;
+        return state.asData?.value ?? PostListState();
+      }
       talker.handle(e, st, 'locatePid failed tid=$tid pid=$pid');
-      final loaded = await _loadPage(1);
+      final loaded = await _loadPage(1, token: token);
       return loaded.copyWith(
         openScrollTarget: const ScrollToPageTop(),
         locateError: '定位楼层失败',
@@ -198,24 +218,39 @@ class PostNotifier extends AsyncNotifier<PostListState> {
     Map<String, dynamic> variables,
     ThreadPoll? poll,
   ) {
-    if (poll == null) return null;
+    if (poll == null || !ref.mounted) return poll;
     final uid = variables['member_uid']?.toString() ?? '';
     if (uid.isEmpty || uid == '0') return poll;
     final votes = ref.read(pollVoteCacheProvider(uid)).getVotes(tid);
     return votes.isEmpty ? poll : poll.withUserVotes(votes);
   }
 
-  Future<PostListState> _loadPage(int page) async {
+  Future<PostListState> _loadPage(int page, {int? token}) async {
+    final authorId = _filterAuthorId;
+    final authorName = _filterAuthorName;
     final result = await _apiService.getThreadDetail(
       tid,
       page: page,
-      authorId: _filterAuthorId,
+      authorId: authorId,
     );
     final posts = await ApiService.parsePostListAsync(result);
-    if (!ref.mounted) {
-      return _buildStateFromResult(result, page, posts: posts);
+    final active = token != null ? isRequestActive(token) : ref.mounted;
+    if (!active) {
+      return _buildStateFromResult(
+        result,
+        page,
+        posts: posts,
+        filterAuthorId: authorId,
+        filterAuthorName: authorName,
+      );
     }
-    final loaded = _buildStateFromResult(result, page, posts: posts);
+    final loaded = _buildStateFromResult(
+      result,
+      page,
+      posts: posts,
+      filterAuthorId: authorId,
+      filterAuthorName: authorName,
+    );
     _syncSeenRepliesAfterLoad(loaded);
 
     // postlist 不含楼层 rate；v4 的 Variables.commentcount 键即本页有评分
@@ -225,12 +260,12 @@ class PostNotifier extends AsyncNotifier<PostListState> {
     // v4 503 降级到 v1 时没有 commentcount，且补发 v4 同样 503（登录态
     // 已知故障）。此时退回整页 HTML 兜底，避免该页所有评分卡消失。
     if (markedPids.isNotEmpty) {
-      if (ref.mounted) {
+      if (token != null ? isRequestActive(token) : ref.mounted) {
         ref.read(threadRateLogsProvider(tid).notifier).markPids(markedPids);
       }
     } else if (_isLegacyVersion(result)) {
       // 不能 await：整页 HTML 走全局限速队列，会拖住读帖本身。
-      unawaited(_loadRateLogsByPageFallback(page));
+      unawaited(_loadRateLogsByPageFallback(page, token: token));
     }
     return loaded;
   }
@@ -239,13 +274,17 @@ class PostNotifier extends AsyncNotifier<PostListState> {
   ///
   /// 代价约 40 KB，只在正常页永不触发的异常路径使用；失败静默，
   /// 评分属增强功能，不中断读帖。
-  Future<void> _loadRateLogsByPageFallback(int page) async {
+  Future<void> _loadRateLogsByPageFallback(int page, {int? token}) async {
+    if (token != null ? !isRequestActive(token) : !ref.mounted) return;
     try {
       final logs = await ref.read(rateLogServiceProvider).fetchRateLogsByPage(
             tid,
             page: page,
           );
-      if (!ref.mounted || logs.isEmpty) return;
+      if ((token != null ? !isRequestActive(token) : !ref.mounted) ||
+          logs.isEmpty) {
+        return;
+      }
       final notifier = ref.read(threadRateLogsProvider(tid).notifier);
       notifier.markPids(logs.keys);
       for (final log in logs.values) {
@@ -285,6 +324,8 @@ class PostNotifier extends AsyncNotifier<PostListState> {
     Map<String, dynamic> result,
     int page, {
     List<Post>? posts,
+    String? filterAuthorId,
+    String? filterAuthorName,
   }) {
     final parsedPosts = posts ?? DiscuzParser.parsePostList(result);
     final variables = result['Variables'] as Map<String, dynamic>? ?? {};
@@ -312,16 +353,19 @@ class PostNotifier extends AsyncNotifier<PostListState> {
       poll: page == 1
           ? _pollWithUserVotes(variables, DiscuzParser.parsePoll(result))
           : null,
-      filterAuthorId: _filterAuthorId,
-      filterAuthorName: _filterAuthorName,
+      filterAuthorId: filterAuthorId,
+      filterAuthorName: filterAuthorName,
       allowReply: allowReply,
     );
   }
 
   Future<void> locatePid(String pid) async {
+    final token = nextRequestToken();
     // ignore: invalid_use_of_internal_member
     state = const AsyncLoading<PostListState>().copyWithPrevious(state);
-    state = await AsyncValue.guard(() => _openByPid(pid));
+    final next = await AsyncValue.guard(() => _openByPid(pid, token: token));
+    if (!isRequestActive(token)) return;
+    state = next;
   }
 
   /// 引用跳转返回：恢复到指定页并滚到绝对楼层（同页不重载）。
@@ -331,6 +375,7 @@ class PostNotifier extends AsyncNotifier<PostListState> {
     required int page,
     required int absoluteFloor,
   }) async {
+    final token = nextRequestToken();
     final previous = state.asData?.value;
     if (previous != null && previous.currentPage == page) {
       state = AsyncValue.data(
@@ -341,19 +386,23 @@ class PostNotifier extends AsyncNotifier<PostListState> {
       );
       return true;
     }
-    state = await AsyncValue.guard(() async {
-      final loaded = await _loadPage(page);
+    final next = await AsyncValue.guard(() async {
+      final loaded = await _loadPage(page, token: token);
       return loaded.copyWith(
         openScrollTarget: ScrollToFloor(absoluteFloor),
         clearLocateError: true,
       );
     });
-    if (state.hasError) {
+    if (!isRequestActive(token)) return false;
+    if (next.hasError) {
       if (previous != null) {
         state = AsyncValue.data(previous);
+      } else {
+        state = next;
       }
       return false;
     }
+    state = next;
     return true;
   }
 
@@ -362,46 +411,63 @@ class PostNotifier extends AsyncNotifier<PostListState> {
   /// 失败时回退到原页并返回 `false`：调用方必须据此中止后续动作（改路由、
   /// 写页码），否则会出现「页码变了、内容还是上一页」且没有任何提示。
   Future<bool> goToPage(int page) async {
+    final token = nextRequestToken();
     final previous = state.asData?.value;
-    state = await AsyncValue.guard(() async {
-      final loaded = await _loadPage(page);
+    final next = await AsyncValue.guard(() async {
+      final loaded = await _loadPage(page, token: token);
       return loaded.copyWith(
         openScrollTarget: const ScrollToPageTop(),
         clearLocateError: true,
       );
     });
-    if (!state.hasError) return true;
-    if (previous != null) {
-      state = AsyncValue.data(previous);
+    if (!isRequestActive(token)) return false;
+    if (next.hasError) {
+      if (previous != null) {
+        state = AsyncValue.data(previous);
+      } else {
+        state = next;
+      }
+      return false;
     }
-    return false;
+    state = next;
+    return true;
   }
 
   void clearOpenScrollTarget() {
+    if (!ref.mounted) return;
     final current = state.asData?.value;
     if (current == null || current.openScrollTarget == null) return;
     state = AsyncValue.data(current.copyWith(clearOpenScrollTarget: true));
   }
 
   Future<void> filterByAuthor(String authorId, String authorName) async {
+    final token = nextRequestToken();
     _filterAuthorId = authorId;
     _filterAuthorName = authorName;
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _loadPage(1));
+    final next = await AsyncValue.guard(() => _loadPage(1, token: token));
+    if (!isRequestActive(token)) return;
+    state = next;
   }
 
   Future<void> clearFilter() async {
+    final token = nextRequestToken();
     _filterAuthorId = null;
     _filterAuthorName = null;
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _loadPage(1));
+    final next = await AsyncValue.guard(() => _loadPage(1, token: token));
+    if (!isRequestActive(token)) return;
+    state = next;
   }
 
   Future<void> refresh() async {
+    final token = nextRequestToken();
     final current = state.asData?.value.currentPage ?? 1;
     // ignore: invalid_use_of_internal_member
     state = const AsyncLoading<PostListState>().copyWithPrevious(state);
-    state = await AsyncValue.guard(() => _loadPage(current));
+    final next = await AsyncValue.guard(() => _loadPage(current, token: token));
+    if (!isRequestActive(token)) return;
+    state = next;
   }
 
   /// 仅抓取并解析指定页帖子列表，供跨页引用扫描使用，不触发页面副作用。
@@ -419,6 +485,7 @@ class PostNotifier extends AsyncNotifier<PostListState> {
   /// 优先扫描当前页之后的页码，再扫描之前的页码，最多扫描前 10 页；
   /// 按 [S1Constants.maxRequestsPerSecond] 分批并发拉取，首个命中批次立即返回。
   Future<QuoteRecoveryResult> searchCrossPageQuotes(Post targetPost) async {
+    if (!ref.mounted) return const QuoteRecoveryResult();
     final currentState = state.value;
     if (currentState == null || targetPost.pid.isEmpty) {
       return const QuoteRecoveryResult();

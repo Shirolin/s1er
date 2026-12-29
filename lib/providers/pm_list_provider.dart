@@ -3,6 +3,7 @@ import '../models/blacklist_record.dart';
 import '../models/private_message_item.dart';
 import '../services/api_service.dart';
 import 'api_service_provider.dart';
+import 'async_request_guard.dart';
 import 'blacklist_provider.dart';
 
 class PmListState {
@@ -33,7 +34,7 @@ class PmListState {
   }
 }
 
-class PmListNotifier extends AsyncNotifier<PmListState> {
+class PmListNotifier extends AsyncNotifier<PmListState> with AsyncRequestGuard {
   PmListNotifier({this.seed});
 
   final PmListState? seed;
@@ -41,14 +42,27 @@ class PmListNotifier extends AsyncNotifier<PmListState> {
   @override
   Future<PmListState> build() async {
     ref.listen(blacklistProvider, (_, __) => _refilterCurrentPage());
+    final token = nextRequestToken();
     if (seed != null) return seed!;
-    return _loadPage(1);
+    final loaded = await _loadPage(1, token: token);
+    if (!isRequestActive(token) && ref.mounted) {
+      return state.asData?.value ?? loaded;
+    }
+    return loaded;
   }
 
-  ApiService get _apiService => ref.watch(apiServiceProvider);
+  ApiService get _apiService => ref.read(apiServiceProvider);
 
-  Future<PmListState> _loadPage(int page) async {
+  Future<PmListState> _loadPage(int page, {required int token}) async {
     final result = await _apiService.getPmList(page: page);
+    if (!isRequestActive(token)) {
+      return PmListState(
+        items: result.items,
+        sourceItems: result.items,
+        currentPage: result.currentPage,
+        totalPages: result.totalPages,
+      );
+    }
     return PmListState(
       items: _filterItems(result.items),
       sourceItems: result.items,
@@ -67,6 +81,7 @@ class PmListNotifier extends AsyncNotifier<PmListState> {
   }
 
   void _refilterCurrentPage() {
+    if (!ref.mounted) return;
     final current = state.asData?.value;
     if (current == null) return;
     state = AsyncValue.data(
@@ -75,8 +90,11 @@ class PmListNotifier extends AsyncNotifier<PmListState> {
   }
 
   Future<void> refresh() async {
+    final token = nextRequestToken();
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _loadPage(1));
+    final next = await AsyncValue.guard(() => _loadPage(1, token: token));
+    if (!isRequestActive(token)) return;
+    state = next;
   }
 }
 

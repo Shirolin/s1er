@@ -3,6 +3,7 @@ import '../models/favorite_item.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import 'api_service_provider.dart';
+import 'async_request_guard.dart';
 
 enum FavoriteSegment { all, thread, forum }
 
@@ -43,17 +44,23 @@ class FavoriteListState {
   }
 }
 
-class FavoriteListNotifier extends AsyncNotifier<FavoriteListState> {
+class FavoriteListNotifier extends AsyncNotifier<FavoriteListState>
+    with AsyncRequestGuard {
   FavoriteListNotifier(this.segment);
 
   final FavoriteSegment segment;
 
   @override
   Future<FavoriteListState> build() async {
-    return _loadPage(1);
+    final token = nextRequestToken();
+    final loaded = await _loadPage(1);
+    if (!isRequestActive(token) && ref.mounted) {
+      return state.asData?.value ?? loaded;
+    }
+    return loaded;
   }
 
-  ApiService get _apiService => ref.watch(apiServiceProvider);
+  ApiService get _apiService => ref.read(apiServiceProvider);
 
   String? get _uid {
     final user = ref.read(authStateProvider).user;
@@ -79,17 +86,24 @@ class FavoriteListNotifier extends AsyncNotifier<FavoriteListState> {
   }
 
   Future<void> goToPage(int page) async {
+    final token = nextRequestToken();
     final current = state.asData?.value;
-    state = await AsyncValue.guard(() => _loadPage(page));
-    if (state.hasError && current != null) {
+    final next = await AsyncValue.guard(() => _loadPage(page));
+    if (!isRequestActive(token)) return;
+    if (next.hasError && current != null) {
       state = AsyncValue.data(current);
+      return;
     }
+    state = next;
   }
 
   Future<void> refresh() async {
+    final token = nextRequestToken();
     final currentPage = state.asData?.value.currentPage ?? 1;
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _loadPage(currentPage));
+    final next = await AsyncValue.guard(() => _loadPage(currentPage));
+    if (!isRequestActive(token)) return;
+    state = next;
   }
 
   Future<bool> removeItem(FavoriteItem item) async {
@@ -98,13 +112,16 @@ class FavoriteListNotifier extends AsyncNotifier<FavoriteListState> {
     final current = state.asData?.value;
     if (current == null) return false;
 
+    final token = currentRequestToken;
     final optimistic =
         current.items.where((e) => e.favid != item.favid).toList();
     state = AsyncValue.data(current.copyWith(items: optimistic));
 
     final result = await _apiService.removeFavorite(favid: item.favid);
     if (!result.isSuccess) {
-      state = AsyncValue.data(current);
+      if (isRequestActive(token)) {
+        state = AsyncValue.data(current);
+      }
       return false;
     }
     return true;

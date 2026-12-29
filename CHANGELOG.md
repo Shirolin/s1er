@@ -5,6 +5,27 @@ All notable changes to S1er will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-29
+
+### Fixed
+
+- **未嵌入正文的附件不显示**（#85）：楼层里上传了但没插入正文的图片/附件，现在会补到正文末尾显示；拿不到附件元数据（如游客态）时显示「本帖包含 N 个附件」提示条，不再整楼看起来像纯文本。
+- **宽屏切双栏时骨架覆盖层遮住正文**（#87）：1440 宽屏直接打开不带 `fid` 的帖子链接时，骨架覆盖层不再一直盖住已加载的正文。
+- **备份 ZIP 解压校验**（#84）：解压前按实际字节数校验大小上限，防止压缩炸弹。
+- **本地数据加载与备份**（#76）：本地数据懒加载失败会重试；备份写盘期间不再与其它写操作冲突；游客态数据合并改为单调合并。
+- **Windows ESA 人机验证窗口**（#71）：URL 白名单改为解析 URL 后按主机名校验，不再做字符串前缀匹配。
+
+### Changed
+
+- **帖子页无障碍与键盘操作**（#80）：可点击区域、跨栏分割条、窗口标题栏等改用 `FocusableActionDetector`，键盘可聚焦并操作。
+- **异步请求竞态防护**（#79）：多个列表/详情 provider 统一加请求守卫，减少旧响应覆盖新状态。
+- **性能**（#77 / #78 / #81 / #83 / #2c6ce5a）：头像缓存探测去重、跨页引用搜索并行化、JSON 只解码一次、图片缓存清理前预收集文件状态、BBCode 正则提取为静态常量。
+- **代理服务器安全校验**（#82，开发用）：强制校验 Host、Origin 与 token。
+
+### Site
+
+- 官网无障碍与演示视频改进（#72 / #75 / #86）：补 landmarks、video tracks、GIF 动效控制、对比度 token、音轨描述。
+
 ## [0.19.0] - 2026-12-25
 
 ### Added

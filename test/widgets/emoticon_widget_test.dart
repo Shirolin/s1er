@@ -129,4 +129,59 @@ void main() {
     expect(fakeService.requestedUrls, [missingItem.networkUrl]);
     expect(find.text('[f:002]'), findsOneWidget);
   });
+
+  testWidgets(
+      'network fallback Image.memory sets DPR-scaled cacheWidth and leaves height null',
+      (tester) async {
+    const missingPack = EmoticonPack(
+      title: '测试',
+      dir: 'nonexistent_pack',
+      entityPrefix: 'f',
+      count: 3,
+    );
+    const missingItem = EmoticonItem(pack: missingPack, index: 3, ext: 'png');
+    final png = _tinyPng();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final fakeService = _FakeImageBytesService(
+      {missingItem.networkUrl: png},
+      S1HttpClient.test(container, Dio()),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          s1ImageBytesServiceProvider.overrideWithValue(fakeService),
+        ],
+        child: wrapWithAppTheme(
+          const MediaQuery(
+            data: MediaQueryData(devicePixelRatio: 2.5),
+            child: Column(
+              children: [
+                EmoticonImage(item: missingItem, size: 24),
+                EmoticonImage(item: missingItem, size: 0),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final memoryImages = tester
+        .widgetList<Image>(find.byType(Image))
+        .where((img) => img.image is ResizeImage)
+        .toList();
+    expect(memoryImages, hasLength(2));
+
+    final resized0 = memoryImages[0].image as ResizeImage;
+    // size 24 * 2.5 = 60
+    expect(resized0.width, 60);
+    expect(resized0.height, isNull);
+
+    final resized1 = memoryImages[1].image as ResizeImage;
+    // size 0 -> clamped to 1
+    expect(resized1.width, 1);
+    expect(resized1.height, isNull);
+  });
 }

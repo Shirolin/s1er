@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -559,6 +560,40 @@ void main() {
     expect(find.text('图片 1'), findsOneWidget);
     expect(find.text(longName), findsNothing);
     expect(find.byType(InputChip), findsOneWidget);
+  });
+
+  testWidgets(
+      'ComposeScreen sets DPR-scaled memCacheWidth on image chip avatar',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: buildOverrides(auth: _LoggedInAuthNotifier.new),
+        child: MaterialApp(
+          theme: AppTheme.lightTheme('purple'),
+          home: const MediaQuery(
+            data: MediaQueryData(devicePixelRatio: 2.5),
+            child: ComposeScreen(tid: '100', fid: '4'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField),
+      '[img]https://p.sda1.dev/33/abc/sample.png[/img]',
+    );
+    await tester.pump();
+
+    final cachedImage = tester.widget<CachedNetworkImage>(
+      find.descendant(
+        of: find.byType(InputChip),
+        matching: find.byType(CachedNetworkImage),
+      ),
+    );
+    // _ComposeImageChipAvatar._size is 24dp -> 24 * 2.5 = 60px
+    expect(cachedImage.memCacheWidth, 60);
+    expect(cachedImage.memCacheHeight, isNull);
   });
 
   testWidgets('ComposeScreen deletes chip and removes img bbcode',

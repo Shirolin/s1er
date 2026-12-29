@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:io' show Directory, File;
+import 'dart:io'
+    show Directory, File, FileSystemEntityType, PathNotFoundException;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
@@ -146,8 +147,17 @@ class S1ImageCache {
     return ext;
   }
 
+  static Directory? _cacheDirectoryOverride;
+
+  @visibleForTesting
+  static void debugSetCacheDirectory(Directory? value) {
+    _cacheDirectoryOverride = value;
+  }
+
   static Future<Directory?> _cacheDirectory() async {
     if (kIsWeb) return null;
+    final override = _cacheDirectoryOverride;
+    if (override != null) return override;
     try {
       final root = await getTemporaryDirectory();
       return Directory(p.join(root.path, cacheKey));
@@ -193,30 +203,39 @@ class S1ImageCache {
     final cacheDir = await _cacheDirectory();
     if (cacheDir == null || !await cacheDir.exists()) return;
 
-    final files = <File>[];
+    final entries = <({File file, int size, DateTime modified})>[];
+    var total = 0;
     await for (final entity
         in cacheDir.list(recursive: true, followLinks: false)) {
-      if (entity is File) {
-        files.add(entity);
+      if (entity is! File) continue;
+      try {
+        final stat = await entity.stat();
+        if (stat.type != FileSystemEntityType.file) continue;
+        entries.add(
+          (
+            file: entity,
+            size: stat.size,
+            modified: stat.modified,
+          ),
+        );
+        total += stat.size;
+      } on Object {
+        // Ignore unreadable/vanished files during best-effort eviction.
       }
     }
 
-    var total = 0;
-    for (final file in files) {
-      total += await file.length();
-    }
     if (total <= maxCacheBytes) return;
 
-    files.sort(
-      (a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()),
-    );
+    entries.sort((a, b) => a.modified.compareTo(b.modified));
 
-    for (final file in files) {
+    for (final entry in entries) {
       if (total <= maxCacheBytes) break;
       try {
-        total -= await file.length();
-        await file.delete();
-      } catch (_) {
+        await entry.file.delete();
+        total -= entry.size;
+      } on PathNotFoundException {
+        total -= entry.size;
+      } on Object {
         // Best-effort eviction.
       }
     }

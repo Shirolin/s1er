@@ -157,6 +157,54 @@
     });
   }
 
+  // —— 表情动图：遵循减少动效，并支持手动暂停/播放 ——
+  const gifToggle = document.querySelector("[data-gif-toggle]");
+  const gifPictures = [...document.querySelectorAll("[data-gif-picture]")];
+
+  if (gifToggle && gifPictures.length) {
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let gifsPaused = motionQuery.matches;
+    let userToggledGifs = false;
+
+    const applyGifMotion = (paused, forceSource) => {
+      gifsPaused = paused;
+      gifToggle.setAttribute("aria-pressed", String(paused));
+      gifToggle.textContent = paused ? "播放动图" : "暂停动图";
+
+      if (!forceSource) return;
+
+      gifPictures.forEach((picture) => {
+        const source = picture.querySelector("source");
+        const img = picture.querySelector("img");
+        if (!source || !img) return;
+        const gifSrc = source.dataset.gifSrc || "";
+        const staticSrc = img.dataset.staticSrc || img.getAttribute("src") || "";
+
+        if (paused) {
+          source.media = "not all";
+          source.srcset = staticSrc;
+        } else {
+          source.media = "all";
+          source.srcset = gifSrc;
+        }
+      });
+    };
+
+    applyGifMotion(gifsPaused, false);
+
+    gifToggle.addEventListener("click", () => {
+      userToggledGifs = true;
+      applyGifMotion(!gifsPaused, true);
+    });
+
+    if (typeof motionQuery.addEventListener === "function") {
+      motionQuery.addEventListener("change", (event) => {
+        if (userToggledGifs) return;
+        applyGifMotion(event.matches, false);
+      });
+    }
+  }
+
   // —— 段落入场 ——
   const parts = [];
   document.querySelectorAll(".section").forEach((section) => {

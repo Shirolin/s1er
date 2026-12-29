@@ -71,40 +71,43 @@ flutter build ios --no-codesign        # 无签名冒烟，验证工程可构建
 
 S1 接口不允许浏览器直接跨域访问。请先启动仅监听 `localhost` 的开发代理，再启动 Flutter Web。
 
-Windows 可使用一键脚本：
+Windows 可使用一键脚本（自动生成并向代理与 Flutter Web 注入同一会话 `PROXY_AUTH_TOKEN`）：
 
 ```powershell
-.\scripts\start_dev.ps1
+pwsh -File scripts/start_dev.ps1
 ```
 
-也可以分别启动两个进程：
+也可以分别启动两个进程，并在代理与 Flutter 编译参数中传入同一随机令牌：
 
 ```bash
 # 终端 1：CORS / Cookie / 图片与图床代理
-dart run scripts/proxy_server.dart
+dart --define=PROXY_AUTH_TOKEN=replace_with_a_random_value run scripts/proxy_server.dart
 
 # 终端 2：Flutter Web
-flutter run -d chrome
+flutter run -d chrome --dart-define=PROXY_AUTH_TOKEN=replace_with_a_random_value
 ```
 
 无头环境可将第二条命令替换为：
 
 ```bash
-flutter run -d web-server --web-port 8080 --web-hostname 0.0.0.0
+flutter run -d web-server --web-port 8080 --web-hostname 0.0.0.0 \
+  --dart-define=PROXY_AUTH_TOKEN=replace_with_a_random_value
 ```
 
-代理默认监听 `http://localhost:19080`，只接受 `localhost` Origin。开发模式下未设置 `PROXY_AUTH_TOKEN` 时不校验 token；如需显式启用，请在代理与 Flutter 编译参数中使用同一值：
+代理默认监听 `http://localhost:19080`，并在所有路由（含 `POST /proxy/session/clear`）之前强制校验：
+
+- `Host` 必须精确匹配环回地址与绑定端口（`localhost:<port>`、`127.0.0.1:<port>`、`[::1]:<port>`）；
+- 携带 `Origin` 时必须匹配 `http://localhost[:<port>]`，且拒绝 `Sec-Fetch-Site: cross-site`；
+- 默认启用 `X-S1-Proxy-Token` 校验（常量时间比较）；未设置 `PROXY_AUTH_TOKEN` 时会生成进程内随机令牌，拒绝未认证请求。
+
+仅在遗留本地开发流程中确需跳过 token 校验时，才可显式传入 `--define=PROXY_ALLOW_INSECURE_NO_AUTH=true`（不推荐）：
 
 ```bash
-# 终端 1
-dart --define=PROXY_AUTH_TOKEN=replace_with_a_random_value run scripts/proxy_server.dart
-
-# 终端 2
-flutter run -d chrome --dart-define=PROXY_AUTH_TOKEN=replace_with_a_random_value
+dart --define=PROXY_ALLOW_INSECURE_NO_AUTH=true run scripts/proxy_server.dart
 ```
 
 > [!WARNING]
-> 该代理仅用于本地开发：Cookie 保存在进程内存中，进程结束后即丢失。不要将它暴露到公网，也不要把真实账号、密码、Cookie 或 token 提交到仓库。共享机器或非常驻开发环境建议设置 `PROXY_AUTH_TOKEN`；`/img-proxy` 仅转发论坛图域与 `p.sda1.dev`。
+> 该代理仅用于本地开发：Cookie 保存在进程内存中，进程结束后即丢失。不要将它暴露到公网，也不要把真实账号、密码、Cookie 或 token 提交到仓库。代理默认强制校验 `X-S1-Proxy-Token` 与 `Host`/`Origin`，请避免长期使用 `PROXY_ALLOW_INSECURE_NO_AUTH=true`；`/img-proxy` 仅转发论坛图域与 `p.sda1.dev`。
 
 ## 配置（`--dart-define`）
 
@@ -117,7 +120,8 @@ flutter run -d chrome --dart-define=PROXY_AUTH_TOKEN=replace_with_a_random_value
 | `TALKER_MAX_HISTORY` | `500` | 日志历史条数上限 |
 | `BBCODE_PROFILE` | `false` | 正文 BBCode parse / Html build 耗时打点（滑动卡顿排查）；输出到控制台与 Talker |
 | `PROXY_PORT` | `19080` | Web 代理端口；代理与 Flutter 端必须一致 |
-| `PROXY_AUTH_TOKEN` | 空 | 非空时启用本地代理 token 校验 |
+| `PROXY_AUTH_TOKEN` | 空 | Web 代理共享访问令牌；代理默认强制校验（未设时自动生成随机令牌），需与 Flutter 端保持一致 |
+| `PROXY_ALLOW_INSECURE_NO_AUTH` | `false` | 仅 `scripts/proxy_server.dart` 可用：显式关闭本地代理 token 校验（仅限遗留本地开发） |
 | `CONNECT_TIMEOUT` | `20` | 连接超时，单位为秒 |
 | `RECEIVE_TIMEOUT` | `30` | 响应超时，单位为秒 |
 | `SEND_TIMEOUT` | `30` | 发送超时，单位为秒 |

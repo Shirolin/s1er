@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:s1er/config/app_icon_catalog.dart';
@@ -172,6 +173,70 @@ void main() {
         (image.image as AssetImage).assetName,
         AppIconCatalog.previewAssetFor('xb2'),
       );
+    });
+
+    testWidgets(
+        'window buttons support keyboard focus, Enter/Space activation, and Tooltips',
+        (tester) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(() {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic;
+      });
+      S1DesktopWindow.supportedOverride = true;
+      final fake = _FakeDesktopWindowController();
+      DesktopWindowController.testInstance = fake;
+
+      await tester.pumpWidget(
+        _wrap(
+          S1DesktopWindowFrame(
+            controller: fake,
+            child: const Text('body'),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Tooltips exist for all three window buttons.
+      final tooltips = tester
+          .widgetList<Tooltip>(
+            find.descendant(
+              of: find.byType(S1WindowTitleBar),
+              matching: find.byType(Tooltip),
+            ),
+          )
+          .map((t) => t.message)
+          .toList();
+      expect(tooltips, ['最小化', '最大化', '关闭']);
+
+      // Tab to Minimize and activate with Enter.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(fake.minimizeCount, 1);
+
+      // Tab to Maximize and activate with Space, then verify tooltip updates to 还原.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(fake.toggleCount, 1);
+      expect(find.bySemanticsLabel('还原'), findsOneWidget);
+
+      // Activate Restore with Enter.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(fake.toggleCount, 2);
+      expect(find.bySemanticsLabel('最大化'), findsOneWidget);
+
+      // Tab to Close and activate with Enter.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(fake.closeCount, 1);
     });
   });
 }

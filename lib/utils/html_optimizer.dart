@@ -21,11 +21,12 @@ abstract class HtmlOptimizer {
 
   /// 递归合并 node 下相邻且具有相同标签与属性的 Element 子节点。
   static void _mergeSimilarSiblings(Node node) {
-    if (node.nodes.isEmpty) return;
+    final children = node.nodes;
+    if (children.isEmpty) return;
 
-    for (var i = 0; i < node.nodes.length - 1;) {
-      final current = node.nodes[i];
-      final next = node.nodes[i + 1];
+    for (var i = 0; i < children.length - 1;) {
+      final current = children[i];
+      final next = children[i + 1];
 
       if (current is Element &&
           next is Element &&
@@ -44,8 +45,11 @@ abstract class HtmlOptimizer {
     }
 
     // 递归对所有子节点进行深度合并
-    for (final child in List<Node>.from(node.nodes)) {
-      _mergeSimilarSiblings(child);
+    for (var i = 0; i < children.length; i++) {
+      final child = children[i];
+      if (child is Element && child.nodes.isNotEmpty) {
+        _mergeSimilarSiblings(child);
+      }
     }
   }
 

@@ -241,10 +241,10 @@ void main() {
       expect(container.read(postProvider('100')).asData!.value.currentPage, 3);
     });
 
-    test('fetchAllPagesPosts stops loop when disposed without mutating state',
+    test('searchCrossPageQuotes stops loop when disposed without mutating state',
         () async {
       final sub = container.listen(postProvider('100'), (_, __) {});
-      await container.read(postProvider('100').future);
+      final initialState = await container.read(postProvider('100').future);
 
       final requested = <int>[];
       final page2 = Completer<Map<String, dynamic>>();
@@ -258,19 +258,20 @@ void main() {
         return Future.value(_threadDetailPayload(page: page));
       };
 
-      final future =
-          container.read(postProvider('100').notifier).fetchAllPagesPosts();
+      final future = container
+          .read(postProvider('100').notifier)
+          .searchCrossPageQuotes(initialState.posts.first);
       await pumpEventQueue();
-      expect(requested, [2]);
+      expect(requested, [2, 3]);
 
       sub.close();
       await pumpEventQueue();
 
       page2.complete(_threadDetailPayload(page: 2));
-      final posts = await future;
-      // Only page 1 (initial) was collected; loop stopped before requesting page 3 or 4.
-      expect(requested, [2]);
-      expect(posts, hasLength(1));
+      final result = await future;
+      // Stopped after first batch ([2, 3]) before requesting page 4.
+      expect(requested, [2, 3]);
+      expect(result.hasQuotes, isFalse);
     });
   });
 

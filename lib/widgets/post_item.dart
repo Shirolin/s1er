@@ -139,7 +139,8 @@ class PostItem extends ConsumerStatefulWidget {
 
   final Post post;
   final List<Post>? allPosts;
-  final Future<List<Post>> Function()? onRequestSearchAllPages;
+  final Future<QuoteRecoveryResult> Function(Post targetPost)?
+      onRequestSearchAllPages;
   final int? displayFloor;
   final String? tid;
   final VoidCallback? onFilterByAuthor;
@@ -314,6 +315,7 @@ class _PostItemState extends ConsumerState<PostItem>
       button: true,
       label: widget.isShareSelected ? '取消选中楼层' : '选中楼层',
       child: S1ClickRegion(
+        excludeFromSemantics: true,
         onTap: widget.onShareSelectToggle,
         child: card,
       ),
@@ -325,11 +327,7 @@ class _PostItemState extends ConsumerState<PostItem>
     setState(() => _isSearchingCrossPage = true);
 
     try {
-      final allPosts = await widget.onRequestSearchAllPages!();
-      final res = QuoteRecoveryHelper.findQuotesForPost(
-        targetPost: widget.post,
-        allPosts: allPosts,
-      );
+      final res = await widget.onRequestSearchAllPages!(widget.post);
       if (!mounted) return;
       setState(() {
         _crossPageResult = res;
@@ -637,6 +635,7 @@ class _PostItemState extends ConsumerState<PostItem>
       label: '查看 ${widget.post.author} 的资料',
       excludeSemantics: true,
       child: S1ClickRegion(
+        excludeFromSemantics: true,
         onTap: () => _showUserInfo(context, ref),
         child: WebAvatar(
           url: widget.post.avatar,

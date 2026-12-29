@@ -540,6 +540,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer> {
         button: true,
         label: '查看大图',
         child: S1ClickRegion(
+          excludeFromSemantics: true,
           onTap: () => _showFullScreen(context),
           onLongPress: () => _showActions(context),
           child: LayoutBuilder(
@@ -641,6 +642,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer> {
       button: true,
       label: '点击加载图片',
       child: S1ClickRegion(
+        excludeFromSemantics: true,
         onTap: _requestManualLoad,
         child: Container(
           width: double.infinity,
@@ -678,6 +680,7 @@ class _ImageViewerState extends ConsumerState<ImageViewer> {
       button: true,
       label: '重试加载图片',
       child: S1ClickRegion(
+        excludeFromSemantics: true,
         onTap: () {
           _userRequestedLoad = true;
           _loadAuthOrProxied(_displayUrl);

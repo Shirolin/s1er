@@ -1078,6 +1078,7 @@ class _SharePreviewSheetState extends ConsumerState<_SharePreviewSheet> {
 
   Widget _buildError(ColorScheme scheme, TextTheme textTheme) {
     return S1ClickRegion(
+      semanticLabel: '$_statusMessage，轻触重试',
       onTap: _dismissError,
       behavior: HitTestBehavior.opaque,
       child: Center(

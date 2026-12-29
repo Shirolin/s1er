@@ -1381,6 +1381,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                   : postsAsync.whenOrNull(
                         data: (s) => s.threadSubject != null
                             ? S1ClickRegion(
+                                semanticLabel: '查看完整标题：${s.threadSubject!}',
                                 onTap: () =>
                                     _showFullTitle(context, s.threadSubject!),
                                 child: Text(
@@ -1817,7 +1818,9 @@ class _ThreadDetailPostTile extends ConsumerWidget {
         post: post,
         allPosts: state.posts,
         onRequestSearchAllPages: state.totalPages > 1
-            ? () => ref.read(postProvider(tid).notifier).fetchAllPagesPosts()
+            ? (targetPost) => ref
+                .read(postProvider(tid).notifier)
+                .searchCrossPageQuotes(targetPost)
             : null,
         displayFloor: displayFloor,
         tid: tid,

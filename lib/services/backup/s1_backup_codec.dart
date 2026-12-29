@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 
 import '../../models/image_load_policy.dart';
+import 'bounded_inflate_stub.dart'
+    if (dart.library.io) 'bounded_inflate_io.dart';
+import 'bounded_inflate_types.dart';
 
 /// Highest `format_version` this client can import.
 const int s1BackupFormatVersion = 1;
@@ -99,19 +102,24 @@ class S1BackupCodec {
       );
     }
 
+    final zipDecoder = ZipDecoder();
     Archive archive;
     try {
-      archive = ZipDecoder().decodeBytes(bytes);
+      archive = zipDecoder.decodeBytes(bytes);
     } catch (e) {
       throw S1BackupException('无法解析备份 ZIP: $e');
     }
 
-    _assertArchiveLimits(archive);
+    _assertArchiveLimits(archive, zipDecoder.directory.fileHeaders);
+
+    final budget = _ArchiveInflateBudget();
+    final validatedEntries = <String>{};
 
     Map<String, dynamic>? readJsonObject(String name) {
       final file = archive.findFile(name);
-      if (file == null) return null;
-      final content = _utf8Decoder.convert(file.content as List<int>);
+      if (file == null || file.isDirectory) return null;
+      validatedEntries.add(file.name);
+      final content = _utf8Decoder.convert(budget.readEntryBytes(file));
       final decoded = jsonDecode(content);
       if (decoded is Map<String, dynamic>) return decoded;
       if (decoded is Map) return Map<String, dynamic>.from(decoded);
@@ -120,8 +128,9 @@ class S1BackupCodec {
 
     List<Map<String, dynamic>> readJsonArray(String name) {
       final file = archive.findFile(name);
-      if (file == null) return const [];
-      final content = _utf8Decoder.convert(file.content as List<int>);
+      if (file == null || file.isDirectory) return const [];
+      validatedEntries.add(file.name);
+      final content = _utf8Decoder.convert(budget.readEntryBytes(file));
       final decoded = jsonDecode(content);
       if (decoded is! List) {
         throw S1BackupException('$name 必须是 JSON 数组');
@@ -156,7 +165,7 @@ class S1BackupCodec {
       );
     }
 
-    return S1BackupPayload(
+    final payload = S1BackupPayload(
       manifest: manifest,
       settings: readJsonObject('settings.json'),
       readingHistory: readJsonArray('reading_history.json'),
@@ -164,16 +173,40 @@ class S1BackupCodec {
       pollVotes: readJsonArray('poll_votes.json'),
       pinnedThreads: readJsonArray('pinned_threads.json'),
     );
+
+    // Enforce actual inflated byte limits on any remaining unexpected entries
+    // without retaining their bytes in memory.
+    for (final file in archive) {
+      if (file.isDirectory || validatedEntries.contains(file.name)) continue;
+      budget.readEntryBytes(file, retainBytes: false);
+    }
+
+    return payload;
   }
 
-  static void _assertArchiveLimits(Archive archive) {
-    if (archive.length > maxEntryCount) {
+  static void _assertArchiveLimits(
+    Archive archive,
+    List<ZipFileHeader> fileHeaders,
+  ) {
+    if (fileHeaders.length > maxEntryCount || archive.length > maxEntryCount) {
       throw S1BackupException('备份包含过多文件（超过 $maxEntryCount 个）');
     }
+
+    final seenNames = <String>{};
+    for (final header in fileHeaders) {
+      if (!seenNames.add(header.filename)) {
+        throw S1BackupException('备份包含重复文件: ${header.filename}');
+      }
+    }
+
     var total = 0;
     for (final file in archive) {
+      if (file.isSymbolicLink || (file.mode & 0xf000) == 0xa000) {
+        throw S1BackupException('备份包含不支持的符号链接: ${file.name}');
+      }
+
       final size = file.size;
-      if (size > maxSingleFileBytes) {
+      if (size < 0 || size > maxSingleFileBytes) {
         throw S1BackupException(
           '备份内文件过大（超过 ${maxSingleFileBytes ~/ (1024 * 1024)} MB）',
         );
@@ -184,7 +217,92 @@ class S1BackupCodec {
           '备份解压后过大（超过 ${maxUncompressedBytes ~/ (1024 * 1024)} MB）',
         );
       }
+
+      if (file.isDirectory) continue;
+
+      final rawContent = file.rawContent;
+      if (rawContent is ZipFile) {
+        if ((rawContent.flags & 0x1) != 0) {
+          throw S1BackupException('备份包含加密条目，暂不支持导入: ${file.name}');
+        }
+        final method = rawContent.header?.compressionMethod;
+        if (method != null &&
+            method != ZipFile.zipCompressionStore &&
+            method != ZipFile.zipCompressionDeflate) {
+          throw S1BackupException('备份包含不支持的压缩方式（$method）: ${file.name}');
+        }
+      }
+
+      final compression = file.compression;
+      if (compression != null &&
+          compression != CompressionType.none &&
+          compression != CompressionType.deflate) {
+        throw S1BackupException('备份包含不支持的压缩方式（$compression）: ${file.name}');
+      }
     }
+  }
+}
+
+class _ArchiveInflateBudget {
+  int _totalInflatedBytes = 0;
+
+  Uint8List readEntryBytes(ArchiveFile file, {bool retainBytes = true}) {
+    final rawContent = file.rawContent;
+    if (rawContent == null) return Uint8List(0);
+
+    final rawStream = rawContent.getStream(decompress: false);
+    final compression = file.compression ?? CompressionType.none;
+
+    if (compression == CompressionType.none) {
+      final rawLength = rawStream.length;
+      if (rawLength > S1BackupCodec.maxSingleFileBytes) {
+        throw S1BackupException(
+          '备份内文件过大（超过 ${S1BackupCodec.maxSingleFileBytes ~/ (1024 * 1024)} MB）',
+        );
+      }
+      if (_totalInflatedBytes + rawLength >
+          S1BackupCodec.maxUncompressedBytes) {
+        throw S1BackupException(
+          '备份解压后过大（超过 ${S1BackupCodec.maxUncompressedBytes ~/ (1024 * 1024)} MB）',
+        );
+      }
+      _totalInflatedBytes += rawLength;
+      if (!retainBytes) return Uint8List(0);
+      final savedPos = rawStream.position;
+      final data = rawStream.toUint8List();
+      rawStream.setPosition(savedPos);
+      return data;
+    }
+
+    if (compression == CompressionType.deflate) {
+      final savedPos = rawStream.position;
+      final compressed = rawStream.toUint8List();
+      rawStream.setPosition(savedPos);
+      try {
+        final result = inflateRawDeflateBounded(
+          compressed,
+          maxSingleFileBytes: S1BackupCodec.maxSingleFileBytes,
+          remainingTotalBytes:
+              S1BackupCodec.maxUncompressedBytes - _totalInflatedBytes,
+          retainBytes: retainBytes,
+        );
+        _totalInflatedBytes += result.inflatedLength;
+        return result.bytes;
+      } on BoundedInflateLimitExceeded catch (e) {
+        if (e.exceededTotal) {
+          throw S1BackupException(
+            '备份解压后过大（超过 ${S1BackupCodec.maxUncompressedBytes ~/ (1024 * 1024)} MB）',
+          );
+        }
+        throw S1BackupException(
+          '备份内文件过大（超过 ${S1BackupCodec.maxSingleFileBytes ~/ (1024 * 1024)} MB）',
+        );
+      } catch (e) {
+        throw S1BackupException('无法解压备份条目 ${file.name}: $e');
+      }
+    }
+
+    throw S1BackupException('备份包含不支持的压缩方式（$compression）: ${file.name}');
   }
 }
 

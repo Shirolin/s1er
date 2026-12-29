@@ -41,7 +41,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/styles.css?v=20261129a" />
+    <link rel="stylesheet" href="css/styles.css?v=20261228a" />
     <meta property="og:title" content="S1er — Stage1st 第三方客户端" />
     <meta
       property="og:description"
@@ -293,12 +293,52 @@
               aria-label="S1er v0.16.1 产品宣传视频"
             >
               <source src="assets/video/s1er-promo.mp4" type="video/mp4" />
+              <track kind="captions" src="assets/video/s1er-promo.zh.vtt" srclang="zh" label="中文字幕" default />
+              <track kind="descriptions" src="assets/video/s1er-promo.descriptions.zh.vtt" srclang="zh" label="画面描述" />
               你的浏览器不支持内嵌视频播放，可以<a href="assets/video/s1er-promo.mp4" download>直接下载 MP4</a>观看。
             </video>
           </div>
           <div class="promo__meta">
             <span>30 秒 · 1920×1080 · 60fps</span>
             <a class="link" href="assets/video/s1er-promo.mp4" download="s1er-promo.mp4">下载宣传片 (MP4)</a>
+            <details class="promo__transcript">
+              <summary>查看视频文字稿与画面说明</summary>
+              <div class="promo__transcript-body">
+                <p class="promo__transcript-note">
+                  声音说明：全程为纯器乐电子背景音乐（无旁白或人声对白），含前奏、节拍切入、提示音点缀与尾声淡出。
+                </p>
+                <ol class="promo__transcript-list">
+                  <li>
+                    <span class="promo__time">00:00–00:04</span>
+                    <span>[柔和的钢琴与合成器前奏音乐响起] 深色背景中渐显 S1er 蓝色应用图标，浮现标题「S1er · 为 Stage1st 而生的现代第三方客户端」。</span>
+                  </li>
+                  <li>
+                    <span class="promo__time">00:04–00:07</span>
+                    <span>[轻快的电子节拍进入] 展示 Windows 桌面端 v0.16.1 深色主题双栏阅读界面：「桌面双栏阅读：左栏刷主题，右栏顺手爬楼」，无分割线卡片以色阶分层。</span>
+                  </li>
+                  <li>
+                    <span class="promo__time">00:07–00:11</span>
+                    <span>[背景音乐持续推进] 切换至桌面端「暖沙浅色阅读面」：采用 Material Design 3 奶调沙色阶，保持左右双栏布局。</span>
+                  </li>
+                  <li>
+                    <span class="promo__time">00:11–00:16</span>
+                    <span>[柔和的电子旋律伴随节奏] 三台手机屏幕并排演示「全端一致 · 深浅随心」，标注支持 Android、Windows 与 Web，呈现深浅主题下的版块列表、楼层阅读与详情页。</span>
+                  </li>
+                  <li>
+                    <span class="promo__time">00:16–00:21</span>
+                    <span>[清脆的提示音点缀] 双栏功能演示：左侧展示「890 张本地麻将脸」（6 套原版表情入库，本地零等待）；右侧展示「Material You 动态主题」（5 套种子色实时换色与深浅一键切换，并附多楼层分享卡预览）。</span>
+                  </li>
+                  <li>
+                    <span class="promo__time">00:21–00:25</span>
+                    <span>[明快的电子节拍继续] 暖色画板列出「直连论坛 · 细节与工程克制」（v0.16.1 无中转服务器）五项特性：自定义字体与阅读排版、桌面托盘与多套图标、多楼层无分割线分享卡、Cookie 加密与 Drift 备份、本地黑名单与 ABI 精准更新。</span>
+                  </li>
+                  <li>
+                    <span class="promo__time">00:25–00:30</span>
+                    <span>[音乐渐弱并淡出] 深色收尾画面展示 S1er 标志与「爬楼、水贴，顺手就好」，标注开源免费 GPLv3，以及官网 shirolin.github.io/s1er 与仓库 github.com/Shirolin/s1er。</span>
+                  </li>
+                </ol>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -445,11 +485,11 @@
               <div class="cell__art" data-ui>
                 <div class="theme-frag" role="group" aria-label="主题色示例">
                   <div class="seeds">
-                    <button class="seed is-on" type="button" data-seed="blue" style="--seed: #00639b" aria-pressed="true" aria-label="蓝色"></button>
-                    <button class="seed" type="button" data-seed="sand" style="--seed: #825500" aria-pressed="false" aria-label="沙色"></button>
-                    <button class="seed" type="button" data-seed="purple" style="--seed: #6750a4" aria-pressed="false" aria-label="紫色"></button>
-                    <button class="seed" type="button" data-seed="green" style="--seed: #4a6741" aria-pressed="false" aria-label="鼠尾草绿"></button>
-                    <button class="seed" type="button" data-seed="rose" style="--seed: #8c4a60" aria-pressed="false" aria-label="玫瑰色"></button>
+                    <button class="seed is-on" type="button" data-seed="blue" aria-pressed="true" aria-label="蓝色"></button>
+                    <button class="seed" type="button" data-seed="sand" aria-pressed="false" aria-label="沙色"></button>
+                    <button class="seed" type="button" data-seed="purple" aria-pressed="false" aria-label="紫色"></button>
+                    <button class="seed" type="button" data-seed="green" aria-pressed="false" aria-label="鼠尾草绿"></button>
+                    <button class="seed" type="button" data-seed="rose" aria-pressed="false" aria-label="玫瑰色"></button>
                   </div>
                   <div class="sizes" role="group" aria-label="字号">
                     <button type="button" data-size="small" aria-pressed="false">小</button>
@@ -512,18 +552,50 @@
             S1 原版的六个表情包全部打进安装包，发帖时直接从本地取，缺图才回退论坛 CDN，不依赖第三方图床。
           </p>
 
+          <div class="faces__controls">
+            <button class="faces__toggle" type="button" data-gif-toggle aria-pressed="false">暂停动图</button>
+          </div>
+
           <ul class="faces">
             <li class="face face--a">
               <div class="face__art" aria-hidden="true">
                 <img src="assets/emoticons/face2017/001.png" width="32" height="32" alt="" loading="lazy" />
                 <img src="assets/emoticons/face2017/002.png" width="32" height="32" alt="" loading="lazy" />
                 <img src="assets/emoticons/face2017/003.png" width="32" height="32" alt="" loading="lazy" />
-                <img src="assets/emoticons/face2017/004.gif" width="32" height="32" alt="" loading="lazy" />
+                <picture class="face__gif" data-gif-picture>
+                  <source
+                    media="(prefers-reduced-motion: no-preference)"
+                    srcset="assets/emoticons/face2017/004.gif"
+                    data-gif-src="assets/emoticons/face2017/004.gif"
+                  />
+                  <img
+                    src="assets/emoticons/face2017/004-static.png"
+                    data-static-src="assets/emoticons/face2017/004-static.png"
+                    width="32"
+                    height="32"
+                    alt=""
+                    loading="lazy"
+                  />
+                </picture>
                 <img src="assets/emoticons/face2017/005.png" width="32" height="32" alt="" loading="lazy" />
                 <img src="assets/emoticons/face2017/006.png" width="32" height="32" alt="" loading="lazy" />
                 <img src="assets/emoticons/face2017/007.png" width="32" height="32" alt="" loading="lazy" />
                 <img src="assets/emoticons/face2017/008.png" width="32" height="32" alt="" loading="lazy" />
-                <img src="assets/emoticons/face2017/009.gif" width="32" height="32" alt="" loading="lazy" />
+                <picture class="face__gif" data-gif-picture>
+                  <source
+                    media="(prefers-reduced-motion: no-preference)"
+                    srcset="assets/emoticons/face2017/009.gif"
+                    data-gif-src="assets/emoticons/face2017/009.gif"
+                  />
+                  <img
+                    src="assets/emoticons/face2017/009-static.png"
+                    data-static-src="assets/emoticons/face2017/009-static.png"
+                    width="32"
+                    height="32"
+                    alt=""
+                    loading="lazy"
+                  />
+                </picture>
                 <img src="assets/emoticons/face2017/010.png" width="32" height="32" alt="" loading="lazy" />
                 <img src="assets/emoticons/face2017/011.png" width="32" height="32" alt="" loading="lazy" />
                 <img src="assets/emoticons/face2017/012.png" width="32" height="32" alt="" loading="lazy" />
@@ -739,6 +811,6 @@
       </div>
     </footer>
 
-    <script src="js/main.js?v=20261109a" defer></script>
+    <script src="js/main.js?v=20261228a" defer></script>
   </body>
 </html>

@@ -3,6 +3,7 @@ import '../models/user_space_item.dart';
 import '../services/api_service.dart';
 import '../services/talker.dart';
 import 'api_service_provider.dart';
+import 'async_request_guard.dart';
 
 class UserSpaceListState {
   const UserSpaceListState({
@@ -30,7 +31,8 @@ class UserSpaceListState {
 
 typedef UserSpaceParams = (String uid, bool isSelf);
 
-abstract class UserSpaceListNotifier extends AsyncNotifier<UserSpaceListState> {
+abstract class UserSpaceListNotifier extends AsyncNotifier<UserSpaceListState>
+    with AsyncRequestGuard {
   UserSpaceListNotifier(this.params);
 
   final UserSpaceParams params;
@@ -40,12 +42,19 @@ abstract class UserSpaceListNotifier extends AsyncNotifier<UserSpaceListState> {
   String get listType;
   String get _loadErrorLabel;
 
-  ApiService get _apiService => ref.watch(apiServiceProvider);
+  ApiService get _apiService => ref.read(apiServiceProvider);
 
   Future<UserSpaceListResult> fetchPage(int page);
 
   @override
-  Future<UserSpaceListState> build() => _load(1);
+  Future<UserSpaceListState> build() async {
+    final token = nextRequestToken();
+    final loaded = await _load(1);
+    if (!isRequestActive(token) && ref.mounted) {
+      return state.asData?.value ?? loaded;
+    }
+    return loaded;
+  }
 
   Future<UserSpaceListState> _load(int page) async {
     final result = await fetchPage(page);
@@ -57,10 +66,13 @@ abstract class UserSpaceListNotifier extends AsyncNotifier<UserSpaceListState> {
   }
 
   Future<void> goToPage(int page) async {
-    state = await AsyncValue.guard(() => _load(page));
-    if (state.hasError) {
-      final error = state.error;
-      final stack = state.stackTrace;
+    final token = nextRequestToken();
+    final next = await AsyncValue.guard(() => _load(page));
+    if (!isRequestActive(token)) return;
+    state = next;
+    if (next.hasError) {
+      final error = next.error;
+      final stack = next.stackTrace;
       if (error != null && stack != null) {
         talker.handle(error, stack, _loadErrorLabel);
       }
@@ -68,12 +80,15 @@ abstract class UserSpaceListNotifier extends AsyncNotifier<UserSpaceListState> {
   }
 
   Future<void> refresh() async {
+    final token = nextRequestToken();
     final page = state.asData?.value.page ?? 1;
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _load(page));
-    if (state.hasError) {
-      final error = state.error;
-      final stack = state.stackTrace;
+    final next = await AsyncValue.guard(() => _load(page));
+    if (!isRequestActive(token)) return;
+    state = next;
+    if (next.hasError) {
+      final error = next.error;
+      final stack = next.stackTrace;
       if (error != null && stack != null) {
         talker.handle(error, stack, _loadErrorLabel);
       }

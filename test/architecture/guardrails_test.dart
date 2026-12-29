@@ -118,4 +118,47 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+      'auto-disposed async notifiers adopt AsyncRequestGuard and avoid ref.watch(apiServiceProvider)',
+      () {
+    const guardedNotifierFiles = [
+      'lib/providers/thread_list_provider.dart',
+      'lib/providers/post_provider.dart',
+      'lib/providers/favorite_list_provider.dart',
+      'lib/providers/notice_list_provider.dart',
+      'lib/providers/pm_list_provider.dart',
+      'lib/providers/pm_conversation_provider.dart',
+      'lib/providers/user_space_provider.dart',
+      'lib/providers/search_provider.dart',
+    ];
+
+    for (final path in guardedNotifierFiles) {
+      final source = read(path);
+      expect(
+        source.contains('with AsyncRequestGuard'),
+        isTrue,
+        reason: '$path must adopt AsyncRequestGuard',
+      );
+      expect(
+        source.contains('ref.watch(apiServiceProvider)'),
+        isFalse,
+        reason: '$path must use ref.read(apiServiceProvider) instead of '
+            'ref.watch(apiServiceProvider)',
+      );
+    }
+
+    final getterWatchPattern = RegExp(
+      r'get\s+\w+\s*=>\s*ref\.watch\(apiServiceProvider\)',
+    );
+    for (final file in dartFiles('lib/providers')) {
+      final source = file.readAsStringSync();
+      expect(
+        getterWatchPattern.hasMatch(source),
+        isFalse,
+        reason: '${p.relative(file.path, from: repoRoot)} must not use '
+            'ref.watch(apiServiceProvider) inside a getter',
+      );
+    }
+  });
 }

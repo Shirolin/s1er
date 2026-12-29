@@ -3,6 +3,7 @@ import '../models/blacklist_record.dart';
 import '../models/thread.dart';
 import '../models/thread_list_query.dart';
 import 'api_service_provider.dart';
+import 'async_request_guard.dart';
 import 'blacklist_provider.dart';
 import 'pinned_threads_provider.dart';
 import 'settings_provider.dart';
@@ -68,7 +69,8 @@ class ThreadListState {
   }
 }
 
-class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
+class ThreadListNotifier extends AsyncNotifier<ThreadListState>
+    with AsyncRequestGuard {
   ThreadListNotifier(this.fid);
 
   final String fid;
@@ -77,24 +79,41 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
   Map<String, String> _threadTypes = const {};
 
   @override
-  Future<ThreadListState> build() {
+  Future<ThreadListState> build() async {
     ref.listen(blacklistProvider, (_, __) => _refilterCurrentPage());
     ref.listen(
       settingsProvider.select((s) => s.hideStickyEffectiveFor(fid)),
       (_, __) => _refilterCurrentPage(),
     );
-    return _loadPage(1);
-  }
-
-  ApiService get _apiService => ref.watch(apiServiceProvider);
-
-  Future<ThreadListState> _loadPage(int page) async {
-    final result = await _apiService.getThreadListRaw(
-      fid,
-      page: page,
+    final token = nextRequestToken();
+    final loaded = await _loadPage(
+      1,
+      token: token,
       typeId: _selectedTypeId,
       query: _query,
     );
+    if (loaded != null) return loaded;
+    if (ref.mounted) {
+      return state.asData?.value ?? ThreadListState();
+    }
+    return ThreadListState();
+  }
+
+  ApiService get _apiService => ref.read(apiServiceProvider);
+
+  Future<ThreadListState?> _loadPage(
+    int page, {
+    required int token,
+    required String? typeId,
+    required ThreadListQuery query,
+  }) async {
+    final result = await _apiService.getThreadListRaw(
+      fid,
+      page: page,
+      typeId: typeId,
+      query: query,
+    );
+    if (!isRequestActive(token)) return null;
     final threads = DiscuzParser.parseThreadList(result);
     final parsedTypes = DiscuzParser.parseThreadTypes(result);
     if (parsedTypes.isNotEmpty) _threadTypes = parsedTypes;
@@ -103,7 +122,7 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
       result,
       currentPage: page,
       itemCount: threads.length,
-      isFiltered: _selectedTypeId != null || !_query.isDefault,
+      isFiltered: typeId != null || !query.isDefault,
     );
     _mergePinnedReplyCounts(threads);
     return ThreadListState(
@@ -114,8 +133,8 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
       forumName: DiscuzParser.parseForumDisplayName(result),
       userReadAccess: DiscuzParser.parseReadAccess(result),
       threadTypes: _threadTypes,
-      selectedTypeId: _selectedTypeId,
-      query: _query,
+      selectedTypeId: typeId,
+      query: query,
     );
   }
 
@@ -145,6 +164,7 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
   }
 
   void _refilterCurrentPage() {
+    if (!ref.mounted) return;
     final current = state.asData?.value;
     if (current == null) return;
     state = AsyncValue.data(
@@ -153,6 +173,7 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
   }
 
   Future<void> goToPage(int page) async {
+    final token = nextRequestToken();
     final current = state.asData?.value;
     if (current != null) {
       state = AsyncValue.data(
@@ -160,8 +181,16 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
       );
     }
     try {
-      state = AsyncValue.data(await _loadPage(page));
+      final loaded = await _loadPage(
+        page,
+        token: token,
+        typeId: _selectedTypeId,
+        query: _query,
+      );
+      if (loaded == null || !isRequestActive(token)) return;
+      state = AsyncValue.data(loaded);
     } catch (error) {
+      if (!isRequestActive(token)) return;
       if (current != null) {
         state = AsyncValue.data(
           current.copyWith(isLoading: false, errorMessage: error.toString()),
@@ -175,6 +204,7 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
   Future<void> selectType(String? typeId) async {
     final normalized = typeId == null || typeId.isEmpty ? null : typeId;
     if (_selectedTypeId == normalized) return;
+    final token = nextRequestToken();
     final previousType = _selectedTypeId;
     final current = state.asData?.value;
     _selectedTypeId = normalized;
@@ -189,8 +219,16 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
       );
     }
     try {
-      state = AsyncValue.data(await _loadPage(1));
+      final loaded = await _loadPage(
+        1,
+        token: token,
+        typeId: normalized,
+        query: _query,
+      );
+      if (loaded == null || !isRequestActive(token)) return;
+      state = AsyncValue.data(loaded);
     } catch (error) {
+      if (!isRequestActive(token)) return;
       _selectedTypeId = previousType;
       if (current != null) {
         state = AsyncValue.data(
@@ -204,6 +242,7 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
 
   Future<void> setQuery(ThreadListQuery query) async {
     if (_query == query) return;
+    final token = nextRequestToken();
     final previousQuery = _query;
     final current = state.asData?.value;
     _query = query;
@@ -217,8 +256,16 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
       );
     }
     try {
-      state = AsyncValue.data(await _loadPage(1));
+      final loaded = await _loadPage(
+        1,
+        token: token,
+        typeId: _selectedTypeId,
+        query: query,
+      );
+      if (loaded == null || !isRequestActive(token)) return;
+      state = AsyncValue.data(loaded);
     } catch (error) {
+      if (!isRequestActive(token)) return;
       _query = previousQuery;
       if (current != null) {
         state = AsyncValue.data(
@@ -231,6 +278,7 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
   }
 
   Future<void> refresh() async {
+    final token = nextRequestToken();
     final current = state.asData?.value;
     final page = current?.currentPage ?? 1;
     if (current != null) {
@@ -241,8 +289,16 @@ class ThreadListNotifier extends AsyncNotifier<ThreadListState> {
       state = const AsyncValue.loading();
     }
     try {
-      state = AsyncValue.data(await _loadPage(page));
+      final loaded = await _loadPage(
+        page,
+        token: token,
+        typeId: _selectedTypeId,
+        query: _query,
+      );
+      if (loaded == null || !isRequestActive(token)) return;
+      state = AsyncValue.data(loaded);
     } catch (error, stackTrace) {
+      if (!isRequestActive(token)) return;
       if (current != null) {
         state = AsyncValue.data(
           current.copyWith(isLoading: false, errorMessage: error.toString()),

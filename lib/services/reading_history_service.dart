@@ -92,7 +92,7 @@ class ReadingHistoryService {
   Future<void> clearAll() => _local.clearReadingRecords(_uid);
 
   void migrateGuestRecords(String uid) {
-    if (uid.isEmpty) return;
+    if (uid.isEmpty || uid == 'guest') return;
     const guestPrefix = 'guest_';
     final toMigrate = <String, Map<String, dynamic>>{};
     for (final entry in _local.readingHistory.entries) {
@@ -100,31 +100,81 @@ class ReadingHistoryService {
       final tid = entry.key.substring(guestPrefix.length);
       toMigrate[tid] = Map<String, dynamic>.from(entry.value);
     }
+    if (toMigrate.isEmpty) return;
     for (final entry in toMigrate.entries) {
-      final record = ReadingRecord.fromJson(entry.value);
-      _local.putReadingRecord(
-        uid,
-        ReadingRecord(
-          tid: entry.key,
-          subject: record.subject,
-          author: record.author,
-          fid: record.fid,
-          lastReadPage: record.lastReadPage,
-          lastReadFloor: record.lastReadFloor,
-          totalPages: record.totalPages,
-          totalReplies: record.totalReplies,
-          perPage: record.perPage,
-          lastReadAt: record.lastReadAt,
-          firstReadAt: record.firstReadAt,
-          readCount: record.readCount,
-        ),
-      );
-      _local.deleteReadingRecord('guest', entry.key);
+      final tid = entry.key;
+      final guest = ReadingRecord.fromJson(entry.value);
+      final existingRaw = _local.readingHistory['${uid}_$tid'];
+      final ReadingRecord merged;
+      if (existingRaw == null) {
+        merged = ReadingRecord(
+          tid: tid,
+          subject: guest.subject,
+          author: guest.author,
+          fid: guest.fid,
+          lastReadPage: guest.lastReadPage,
+          lastReadFloor: guest.lastReadFloor,
+          totalPages: guest.totalPages,
+          totalReplies: guest.totalReplies,
+          perPage: guest.perPage,
+          lastReadAt: guest.lastReadAt,
+          firstReadAt: guest.firstReadAt,
+          readCount: guest.readCount,
+        );
+      } else {
+        final existing =
+            ReadingRecord.fromJson(Map<String, dynamic>.from(existingRaw));
+        final newer =
+            guest.lastReadAt >= existing.lastReadAt ? guest : existing;
+        final older = identical(newer, guest) ? existing : guest;
+        final mergedFloor = guest.lastReadFloor > existing.lastReadFloor
+            ? guest.lastReadFloor
+            : existing.lastReadFloor;
+        final mergedPerPage = newer.perPage > 0 ? newer.perPage : older.perPage;
+        final effectivePpp =
+            mergedPerPage > 0 ? mergedPerPage : existing.effectivePerPage;
+        final mergedLastReadAt = guest.lastReadAt > existing.lastReadAt
+            ? guest.lastReadAt
+            : existing.lastReadAt;
+        final mergedFirstReadAt =
+            _earliestNonZero(existing.firstReadAt, guest.firstReadAt);
+        merged = ReadingRecord(
+          tid: tid,
+          subject: newer.subject.isNotEmpty ? newer.subject : older.subject,
+          author: newer.author.isNotEmpty ? newer.author : older.author,
+          fid: newer.fid.isNotEmpty ? newer.fid : older.fid,
+          lastReadPage: pageForFloor(mergedFloor, perPage: effectivePpp),
+          lastReadFloor: mergedFloor,
+          totalPages: guest.totalPages > existing.totalPages
+              ? guest.totalPages
+              : existing.totalPages,
+          totalReplies: guest.totalReplies > existing.totalReplies
+              ? guest.totalReplies
+              : existing.totalReplies,
+          perPage: mergedPerPage,
+          lastReadAt: mergedLastReadAt,
+          firstReadAt: mergedFirstReadAt,
+          readCount: existing.readCount + guest.readCount,
+        );
+      }
+      _local.putReadingRecord(uid, merged);
+      _local.deleteReadingRecord('guest', tid);
     }
+    _evictIfNeeded(uid);
   }
 
-  void _evictIfNeeded() {
-    final keys = _local.readingHistory.keys.where(_belongsToUser).toList();
+  static int _earliestNonZero(int a, int b) {
+    if (a <= 0) return b > 0 ? b : 0;
+    if (b <= 0) return a;
+    return a < b ? a : b;
+  }
+
+  void _evictIfNeeded([String? targetUid]) {
+    final ownerUid = targetUid ?? _uid;
+    final prefix = '${ownerUid}_';
+    final keys = _local.readingHistory.keys
+        .where((key) => key.startsWith(prefix))
+        .toList();
     if (keys.length <= maxRecords) return;
     keys.sort((a, b) {
       final at =
@@ -135,8 +185,8 @@ class ReadingHistoryService {
     });
     final removeCount = keys.length - maxRecords;
     for (final key in keys.take(removeCount)) {
-      final tid = key.substring('${_uid}_'.length);
-      _local.deleteReadingRecord(_uid, tid);
+      final tid = key.substring(prefix.length);
+      _local.deleteReadingRecord(ownerUid, tid);
     }
   }
 }

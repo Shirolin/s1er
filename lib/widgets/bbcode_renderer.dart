@@ -33,6 +33,10 @@ import '../utils/thread_navigation.dart';
 import '../theme/s1_mouse_cursors.dart';
 
 final _anchorTag = RegExp(r'<a\s', caseSensitive: false);
+final _leadingBreaksRe = RegExp(r'^(\s|<br\s*/?>)+', caseSensitive: false);
+final _trailingBreaksRe = RegExp(r'(\s|<br\s*/?>)+$', caseSensitive: false);
+final _quoteHeaderRe = RegExp(r'^(.*?)\s*发表于\s*(.*)$');
+final _htmlTagRe = RegExp(r'<[^>]*>');
 
 T _profiledBbcode<T>(
   String tag,
@@ -167,41 +171,44 @@ class BbcodeRenderer extends ConsumerWidget {
             : 0;
 
     // Expand chip only on the post root — nested quote renderers share the
-    // counter and must not emit a second CTA.
+    // counter and must not emit a second CTA. Placed outside SelectionArea so
+    // pointer taps do not trigger SelectableRegion focus/ensureVisible scroll
+    // jumps while remaining keyboard-focusable via Tab.
+    Widget? expandChip;
     if (quoteDepth == 0 &&
         hiddenCount > 0 &&
         showImages &&
         onExpandImages != null) {
-      widgets.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          // 独立 CTA：居中比贴左更易扫读；ExcludeFocus 避免点击抢焦点后
-          // ensureVisible 把列表滚到其它楼层。
-          child: Center(
-            child: ExcludeFocus(
-              child: ActionChip(
-                mouseCursor: S1MouseCursors.clickable,
-                avatar: Icon(
-                  Icons.image_outlined,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                label: Text('还有 $hiddenCount 张图片，点击展开'),
-                onPressed: onExpandImages,
-              ),
+      expandChip = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Center(
+          child: ActionChip(
+            mouseCursor: S1MouseCursors.clickable,
+            avatar: Icon(
+              Icons.image_outlined,
+              size: 18,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
+            label: Text('还有 $hiddenCount 张图片，点击展开'),
+            onPressed: onExpandImages,
           ),
         ),
       );
     }
 
-    final column = Column(
+    Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: widgets,
     );
     // 仅顶层包 SelectionArea，避免引用区内嵌再包一层切断选区。
-    if (quoteDepth > 0 || !selectable) return column;
-    return SelectionArea(child: column);
+    if (quoteDepth == 0 && selectable) {
+      content = SelectionArea(child: content);
+    }
+    if (expandChip == null) return content;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [content, expandChip],
+    );
   }
 
   List<Widget> _buildParts(
@@ -215,14 +222,8 @@ class BbcodeRenderer extends ConsumerWidget {
     final widgets = <Widget>[];
 
     final cleanedText = text
-        .replaceFirst(
-          RegExp(r'^(\s|<br\s*/?>)+', caseSensitive: false),
-          '',
-        )
-        .replaceFirst(
-          RegExp(r'(\s|<br\s*/?>)+$', caseSensitive: false),
-          '',
-        );
+        .replaceFirst(_leadingBreaksRe, '')
+        .replaceFirst(_trailingBreaksRe, '');
 
     if (cleanedText.trim().isNotEmpty) {
       final html = _parseSegmentHtml(
@@ -631,8 +632,7 @@ class _MemoizedHtmlBlockState extends State<_MemoizedHtmlBlock> {
 
           // 作者与「发表于 时间」拆开：作者名保持强调色，时间走次级色；
           // 源帖常写 `2026-11-7 16:44`，这里归一成与楼层时间一致的格式。
-          final headerMatch =
-              RegExp(r'^(.*?)\s*发表于\s*(.*)$').firstMatch(author);
+          final headerMatch = _quoteHeaderRe.firstMatch(author);
           final authorName = (headerMatch?.group(1)?.trim().isNotEmpty ?? false)
               ? headerMatch!.group(1)!.trim()
               : author;
@@ -806,7 +806,7 @@ class _MemoizedHtmlBlockState extends State<_MemoizedHtmlBlock> {
             }
 
             if (tag == 'button') {
-              final text = context.innerHtml.replaceAll(RegExp(r'<[^>]*>'), '');
+              final text = context.innerHtml.replaceAll(_htmlTagRe, '');
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: OutlinedButton(
@@ -820,8 +820,7 @@ class _MemoizedHtmlBlockState extends State<_MemoizedHtmlBlock> {
             }
 
             if (tag == 'textarea') {
-              final value =
-                  context.innerHtml.replaceAll(RegExp(r'<[^>]*>'), '');
+              final value = context.innerHtml.replaceAll(_htmlTagRe, '');
               return Container(
                 margin: const EdgeInsets.symmetric(vertical: 4),
                 padding: const EdgeInsets.all(8),
@@ -839,7 +838,7 @@ class _MemoizedHtmlBlockState extends State<_MemoizedHtmlBlock> {
 
             // 其他表单容器/选项标签：只透传内部文本，避免任何外部 platform 干扰
             return Text(
-              context.innerHtml.replaceAll(RegExp(r'<[^>]*>'), ''),
+              context.innerHtml.replaceAll(_htmlTagRe, ''),
               style: textTheme.bodyMedium,
             );
           },

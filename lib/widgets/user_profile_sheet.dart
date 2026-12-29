@@ -352,6 +352,7 @@ class _StatCell extends StatelessWidget {
 
     final tappable = isLink
         ? S1ClickRegion(
+            excludeFromSemantics: true,
             onTap: onTap,
             behavior: HitTestBehavior.opaque,
             child: Semantics(

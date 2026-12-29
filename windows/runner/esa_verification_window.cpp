@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "esa_url_allowlist.h"
 #include "resource.h"
 
 namespace {
@@ -163,36 +164,8 @@ flutter::EncodableList ExtractEsaCookies(ICoreWebView2CookieList* list,
 }
 
 bool IsAllowedNavigationUrl(const std::wstring& url) {
-  const auto utf8 = ToLowerAscii(WideToUtf8(url.c_str()));
-  if (utf8 == "about:blank") return true;
-
-  size_t scheme_pos = utf8.find("://");
-  if (scheme_pos == std::string::npos) return false;
-  const std::string scheme = utf8.substr(0, scheme_pos);
-  if (scheme != "https" && scheme != "http") return false;
-
-  size_t host_start = scheme_pos + 3;
-  size_t host_end = utf8.find_first_of(":/?#", host_start);
-  std::string host = (host_end == std::string::npos)
-                         ? utf8.substr(host_start)
-                         : utf8.substr(host_start, host_end - host_start);
-  if (host.empty()) return false;
-
-  static const char* const kAllowedHosts[] = {
-      "stage1st.com", "saraba1st.com", "alicdn.com", "aliyun.com",
-      "aliyuncs.com", "alibaba.com",   "mmstat.com", "tbcdn.cn",
-      "geetest.com",
-  };
-  for (const char* allowed : kAllowedHosts) {
-    const std::string allowed_str(allowed);
-    if (host == allowed_str) return true;
-    const std::string suffix = "." + allowed_str;
-    if (host.size() > suffix.size() &&
-        host.compare(host.size() - suffix.size(), suffix.size(), suffix) == 0) {
-      return true;
-    }
-  }
-  return false;
+  if (url.find(L'\0') != std::wstring::npos) return false;
+  return s1er::IsAllowedEsaNavigationUrl(WideToUtf8(url.c_str()));
 }
 
 std::wstring GetUserDataFolder() {
@@ -627,12 +600,12 @@ class EsaVerificationSession
               bool allowed = false;
               if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
                 allowed = IsAllowedNavigationUrl(std::wstring(uri));
-                if (!allowed) {
-                  args->put_Cancel(TRUE);
-                }
                 CoTaskMemFree(uri);
               }
-              if (!allowed) return S_OK;
+              if (!allowed) {
+                args->put_Cancel(TRUE);
+                return S_OK;
+              }
 
               auto self = weak_self.lock();
               if (!self || self->finished_ || self->closing_ ||
@@ -1037,14 +1010,17 @@ RegisterEsaVerificationChannel(flutter::BinaryMessenger* messenger,
           return;
         }
 
-        std::string url = "https://stage1st.com/2b/forum.php?mobile=2";
+        constexpr char kDefaultVerifyUrl[] =
+            "https://stage1st.com/2b/forum.php?mobile=2";
+        std::string url = kDefaultVerifyUrl;
         bool dark_mode = false;
         if (const auto* args =
                 std::get_if<flutter::EncodableMap>(call.arguments())) {
           auto it = args->find(flutter::EncodableValue("url"));
           if (it != args->end()) {
             if (const auto* url_str = std::get_if<std::string>(&it->second)) {
-              if (!url_str->empty()) {
+              if (!url_str->empty() &&
+                  s1er::IsAllowedEsaInitialUrl(*url_str)) {
                 url = *url_str;
               }
             }

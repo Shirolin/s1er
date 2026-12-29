@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -202,10 +203,15 @@ class _EmoticonNetworkFallbackState extends State<_EmoticonNetworkFallback> {
   Widget build(BuildContext context) {
     final bytes = _bytes;
     if (bytes != null) {
+      final cacheWidth = math.max(
+        1,
+        (widget.size * MediaQuery.devicePixelRatioOf(context)).round(),
+      );
       return Image.memory(
         bytes,
         width: widget.size,
         height: widget.size,
+        cacheWidth: cacheWidth,
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => _buildTextFallback(context),
       );

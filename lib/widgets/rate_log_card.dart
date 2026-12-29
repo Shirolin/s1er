@@ -322,6 +322,7 @@ class _EntryRow extends ConsumerWidget {
                         // 孩子只是用户名文本，不加会并成「查看 X 的资料 X」。
                         excludeSemantics: true,
                         child: S1ClickRegion(
+                          excludeFromSemantics: true,
                           behavior: HitTestBehavior.opaque,
                           onTap: () => showUserProfileSheet(
                             context,

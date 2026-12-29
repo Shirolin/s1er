@@ -342,6 +342,66 @@ void main() {
       expect(local.readingHistory['u1_100']?['lastReadPage'], 3);
     });
 
+    test(
+        'importPayload cancels pending 400ms debounced write and preserves imported lastReadFloor',
+        () async {
+      local.putReadingRecord(
+        'u1',
+        ReadingRecord(
+          tid: '100',
+          subject: 'stale',
+          author: 'a',
+          fid: '4',
+          lastReadPage: 1,
+          lastReadFloor: 5,
+          totalPages: 10,
+          totalReplies: 300,
+          perPage: 30,
+          lastReadAt: 1000,
+          firstReadAt: 1000,
+        ),
+      );
+
+      final payload = S1BackupPayload(
+        manifest: {
+          'format': s1BackupFormatId,
+          'format_version': 1,
+          'exported_at': '2026-07-12T00:00:00Z',
+          'contents': ['reading_history'],
+        },
+        readingHistory: [
+          {
+            'uid': 'u1',
+            'tid': '100',
+            'subject': 'imported',
+            'author': 'b',
+            'fid': '4',
+            'last_read_page': 9,
+            'last_read_floor': 250,
+            'total_pages': 10,
+            'total_replies': 300,
+            'per_page': 30,
+            'last_read_at': 2000,
+            'first_read_at': 1000,
+            'read_count': 4,
+          },
+        ],
+      );
+
+      await service.importPayload(payload);
+      expect(local.readingHistory['u1_100']?['lastReadFloor'], 250);
+
+      // Wait past the 400ms debounce window to ensure no stale timer overwrites.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      expect(local.readingHistory['u1_100']?['lastReadFloor'], 250);
+      final persisted = await (db.select(db.readingHistories)
+            ..where((t) => t.uid.equals('u1') & t.tid.equals('100')))
+          .getSingle();
+      expect(persisted.lastReadFloor, 250);
+      expect(persisted.subject, 'imported');
+    });
+
     test('decode ignores missing optional files', () {
       final payload = S1BackupPayload(
         manifest: {

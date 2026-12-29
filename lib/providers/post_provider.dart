@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/constants.dart';
@@ -11,6 +12,7 @@ import '../services/api_service.dart';
 import '../services/discuz_parser.dart';
 import '../services/poll_vote_cache.dart';
 import '../services/talker.dart';
+import '../utils/quote_recovery_helper.dart';
 import '../utils/thread_navigation.dart';
 import 'api_service_provider.dart';
 import 'pinned_threads_provider.dart';
@@ -402,26 +404,79 @@ class PostNotifier extends AsyncNotifier<PostListState> {
     state = await AsyncValue.guard(() => _loadPage(current));
   }
 
-  /// 异步抓取整帖所有页面的帖子列表（供跨页引用搜索使用，不更改当前 UI 显示状态）
-  Future<List<Post>> fetchAllPagesPosts() async {
+  /// 仅抓取并解析指定页帖子列表，供跨页引用扫描使用，不触发页面副作用。
+  Future<List<Post>> _fetchPagePostsForScan(int page) async {
+    final result = await _apiService.getThreadDetail(
+      tid,
+      page: page,
+      authorId: _filterAuthorId,
+    );
+    return ApiService.parsePostListAsync(result);
+  }
+
+  /// 跨页并发搜索对 [targetPost] 的引用（不更改当前 UI 状态与页面副作用）。
+  ///
+  /// 优先扫描当前页之后的页码，再扫描之前的页码，最多扫描前 10 页；
+  /// 按 [S1Constants.maxRequestsPerSecond] 分批并发拉取，首个命中批次立即返回。
+  Future<QuoteRecoveryResult> searchCrossPageQuotes(Post targetPost) async {
     final currentState = state.value;
-    if (currentState == null) return const [];
-    final totalPages = currentState.totalPages;
-    final allPosts = <Post>[...currentState.posts];
+    if (currentState == null || targetPost.pid.isEmpty) {
+      return const QuoteRecoveryResult();
+    }
+
+    final localResult = QuoteRecoveryHelper.findQuotesForPost(
+      targetPost: targetPost,
+      allPosts: currentState.posts,
+    );
+    if (localResult.hasQuotes) {
+      return localResult;
+    }
 
     // 最多搜索前 10 页避免极长主题风控
-    final maxSearchPages = totalPages > 10 ? 10 : totalPages;
+    final maxSearchPages = math.min(currentState.totalPages, 10);
+    final candidatePages = <int>[
+      for (var p = currentState.currentPage + 1; p <= maxSearchPages; p++) p,
+      for (var p = 1; p < currentState.currentPage && p <= maxSearchPages; p++)
+        p,
+    ];
+    if (candidatePages.isEmpty) {
+      return const QuoteRecoveryResult();
+    }
 
-    for (var p = 1; p <= maxSearchPages; p++) {
-      if (p == currentState.currentPage) continue;
-      try {
-        final pageState = await _loadPage(p);
-        allPosts.addAll(pageState.posts);
-      } catch (e, st) {
-        talker.warning('Failed to load page $p for quote search', e, st);
+    const batchSize = S1Constants.maxRequestsPerSecond;
+    for (var i = 0; i < candidatePages.length; i += batchSize) {
+      if (!ref.mounted) return const QuoteRecoveryResult();
+      final end = math.min(i + batchSize, candidatePages.length);
+      final batchPages = candidatePages.sublist(i, end);
+
+      final batchPostsList = await Future.wait(
+        batchPages.map((p) async {
+          try {
+            return await _fetchPagePostsForScan(p);
+          } catch (e, st) {
+            talker.warning('Failed to load page $p for quote search', e, st);
+            return const <Post>[];
+          }
+        }),
+      );
+
+      if (!ref.mounted) return const QuoteRecoveryResult();
+
+      final batchPosts = <Post>[
+        for (final posts in batchPostsList) ...posts,
+      ];
+      if (batchPosts.isEmpty) continue;
+
+      final result = QuoteRecoveryHelper.findQuotesForPost(
+        targetPost: targetPost,
+        allPosts: batchPosts,
+      );
+      if (result.hasQuotes) {
+        return result;
       }
     }
-    return allPosts;
+
+    return const QuoteRecoveryResult();
   }
 }
 

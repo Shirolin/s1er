@@ -132,7 +132,17 @@ abstract final class DiscuzParser {
   // ===========================================================================
 
   static bool hasThreadDetailData(Map<String, dynamic> json) {
-    return parsePostList(json).isNotEmpty;
+    final variables = json['Variables'];
+    if (variables is! Map) return false;
+    final postList = variables['postlist'];
+    return postList is List && postList.isNotEmpty;
+  }
+
+  static bool hasThreadListData(Map<String, dynamic> json) {
+    final variables = json['Variables'];
+    if (variables is! Map) return false;
+    final threadList = variables['forum_threadlist'];
+    return threadList is List && threadList.isNotEmpty;
   }
 
   static Map<String, String> parseThreadTypes(Map<String, dynamic> json) {

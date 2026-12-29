@@ -37,12 +37,16 @@ Future<S1BackupExportResult> exportS1Backup(WidgetRef ref) async {
   return result;
 }
 
-Future<S1BackupImportResult?> importS1Backup(WidgetRef ref) async {
-  final bytes = await S1BackupIo.pickBackupBytes();
+Future<S1BackupImportResult?> importS1Backup(
+  WidgetRef ref, {
+  Future<List<int>?> Function()? pickBackupBytes,
+}) async {
+  final bytes = await (pickBackupBytes ?? S1BackupIo.pickBackupBytes)();
   if (bytes == null) return null;
   final result = await ref.read(s1BackupServiceProvider).importL1(bytes);
   ref.invalidate(settingsProvider);
   ref.invalidate(readingHistoryProvider);
+  ref.invalidate(pollVotesBootstrapProvider);
   ref.invalidate(blacklistProvider);
   ref.invalidate(pinnedThreadsProvider);
   await ref.read(settingsProvider.notifier).syncAppIconWithNative();

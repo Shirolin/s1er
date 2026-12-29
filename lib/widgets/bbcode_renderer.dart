@@ -130,7 +130,7 @@ class BbcodeRenderer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (bbcode.isEmpty) return const SizedBox.shrink();
+    if (bbcode.isEmpty && attachments.isEmpty) return const SizedBox.shrink();
 
     // Top-level only: nested QuoteBlock shares this counter and must continue
     // assigning after the parent's non-quote segments in the same frame.
@@ -225,7 +225,8 @@ class BbcodeRenderer extends ConsumerWidget {
         .replaceFirst(_leadingBreaksRe, '')
         .replaceFirst(_trailingBreaksRe, '');
 
-    if (cleanedText.trim().isNotEmpty) {
+    if (cleanedText.trim().isNotEmpty ||
+        (quoteDepth == 0 && attachments.isNotEmpty)) {
       final html = _parseSegmentHtml(
         cleanedText,
         showImages: showImages,
@@ -299,7 +300,10 @@ class BbcodeRenderer extends ConsumerWidget {
   String get _attachmentsSignature {
     if (attachments.isEmpty) return '';
     final aids = attachments.keys.toList()..sort();
-    return aids.map((aid) => '$aid:${attachments[aid]!.imageUrl}').join('|');
+    return aids.map((aid) {
+      final a = attachments[aid]!;
+      return '$aid:${a.imageUrl}:${a.label}:${a.isRenderable ? 1 : 0}';
+    }).join('|');
   }
 }
 

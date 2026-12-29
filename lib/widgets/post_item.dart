@@ -23,6 +23,7 @@ import '../utils/quote_recovery_helper.dart';
 import '../utils/s1_snack_bar.dart';
 import 'bbcode_renderer.dart';
 import 'post_action_menu.dart';
+import 'post_attachment_notice.dart';
 import 'rate_log_card.dart';
 import 'user_profile_sheet.dart';
 import 'web_avatar.dart';
@@ -284,7 +285,7 @@ class _PostItemState extends ConsumerState<PostItem>
             SizedBox(height: tokens.headerBodyGap),
             if (isBanned)
               _buildBannedPostSection(context, scheme)
-            else
+            else ...[
               BbcodeRenderer(
                 bbcode: widget.post.message,
                 imageIndexCounter: _imageIndexCounter,
@@ -296,6 +297,14 @@ class _PostItemState extends ConsumerState<PostItem>
                 highlightQuery: widget.highlightQuery,
                 stripSpecialStyles: effectiveStrip,
               ),
+              if (widget.post.attachmentCount > 0 &&
+                  widget.post.attachments.isEmpty) ...[
+                const SizedBox(height: 8),
+                PostAttachmentNotice(
+                  attachmentCount: widget.post.attachmentCount,
+                ),
+              ],
+            ],
             if (widget.tid != null)
               _PostRateLogSection(
                 tid: widget.tid!,
@@ -549,6 +558,7 @@ class _PostItemState extends ConsumerState<PostItem>
             BbcodeRenderer(
               bbcode: widget.post.message,
               imageIndexCounter: PostImageIndexCounter(),
+              attachments: widget.post.attachments,
               currentTid: widget.tid,
               imagesExpanded: true,
               selectable: true,

@@ -94,6 +94,33 @@ void main() {
         contains('https://img.stage1st.com/forum/2026/11/shot.png'),
       );
     });
+
+    test('collects unreferenced image attachment urls from post attachments',
+        () {
+      final floors = [
+        ShareFloorData(
+          post: _post(
+            message: '只有文字，未嵌入附件标签',
+            attachments: {
+              '43': {
+                'aid': '43',
+                'filename': 'unreferenced.png',
+                'attachment': '2026/11/unreferenced.png',
+                'url': 'https://img.stage1st.com/forum/',
+                'isimage': '1',
+                'attachimg': '1',
+              },
+            },
+          ),
+          displayFloor: 1,
+        ),
+      ];
+
+      expect(
+        collectShareImageTargets(floors).contentUrls,
+        contains('https://img.stage1st.com/forum/2026/11/unreferenced.png'),
+      );
+    });
   });
 
   group('shouldAbortSharePreload', () {

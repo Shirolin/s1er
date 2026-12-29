@@ -85,7 +85,7 @@ class BbcodeParser {
     PostImageIndexCounter? imageIndexCounter,
     Map<String, PostAttachment> attachments = const {},
   }) {
-    if (input.isEmpty) return '';
+    if (input.isEmpty && attachments.isEmpty) return '';
 
     var output = input;
 
@@ -99,28 +99,27 @@ class BbcodeParser {
     return output;
   }
 
-  /// 把 `[attach]` / `[attachimg]` 换成图片或「附件：xxx」占位。
+  /// 把 `[attach]` / `[attachimg]` 换成图片或「附件：xxx」占位，
+  /// 并把楼层 `attachments` 中未被正文引用的附件补出到正文末尾。
   ///
   /// Discuz 只在登录态把附件元数据放进 `postlist[].attachments`；正文仍是
-  /// `[attach]aid[/attach]`。这里按下发的 aid 还原真实地址（鹅球同款做法），
+  /// `[attach]aid[/attach]`，且上传后未点击「插入正文」的附件不会出现在正文里。
   /// 查不到的 aid 保留原文，避免整楼内容被吞。
   static String _resolveAttachments(
     String text,
     Map<String, PostAttachment> attachments,
   ) {
-    if (!text.contains('[')) return text;
+    final referencedAids = <String>{};
 
     String replace(String tag, Match m) {
       final aid = m.group(1)?.trim() ?? '';
       final attachment = attachments[aid];
       if (attachment == null) return m.group(0)!;
-      final url = attachment.imageUrl;
-      final asImage = tag == 'attachimg' || attachment.isRenderable;
-      if (asImage && url.isNotEmpty) {
-        return '<img src="${_escapeAttr(url)}" />';
-      }
-      return '<span class="attach-placeholder">附件：'
-          '${_escapeHtml(attachment.label)}</span>';
+      referencedAids.add(aid);
+      return _renderAttachmentHtml(
+        attachment,
+        forceImage: tag == 'attachimg',
+      );
     }
 
     var output = text.replaceAllMapped(
@@ -133,7 +132,30 @@ class BbcodeParser {
         (m) => replace('attach', m),
       );
     }
+
+    final unreferencedHtml = <String>[
+      for (final entry in attachments.entries)
+        if (!referencedAids.contains(entry.key))
+          _renderAttachmentHtml(entry.value),
+    ];
+    if (unreferencedHtml.isNotEmpty) {
+      final appendix = unreferencedHtml.join('<br/>');
+      output = output.trim().isEmpty ? appendix : '$output<br/>$appendix';
+    }
     return output;
+  }
+
+  static String _renderAttachmentHtml(
+    PostAttachment attachment, {
+    bool forceImage = false,
+  }) {
+    final url = attachment.imageUrl;
+    final asImage = forceImage || attachment.isRenderable;
+    if (asImage && url.isNotEmpty) {
+      return '<img src="${_escapeAttr(url)}" />';
+    }
+    return '<span class="attach-placeholder">附件：'
+        '${_escapeHtml(attachment.label)}</span>';
   }
 
   static int countPostImages(String parsedHtml) {

@@ -134,6 +134,66 @@ void main() {
     expect(find.text('选择文字'), findsWidgets);
     expect(find.text('Selectable content text'), findsWidgets);
   });
+
+  testWidgets('PostItem shows attachment notice when metadata is unavailable',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: wrapWithAppTheme(
+          PostItem(
+            post: Post.fromJson({
+              'pid': 'attach-guest-1',
+              'message': '首楼纯文字',
+              'author': 'Alice',
+              'authorid': '1',
+              'dbdateline': '1700001000',
+              'number': '1',
+              'attachment': '2',
+              'attachments': null,
+            }),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('本帖包含 2 个附件'), findsOneWidget);
+  });
+
+  testWidgets(
+      'PostItem hides attachment notice when attachments metadata is present',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: wrapWithAppTheme(
+          PostItem(
+            post: Post.fromJson({
+              'pid': 'attach-logged-in-1',
+              'message': '首楼纯文字',
+              'author': 'Alice',
+              'authorid': '1',
+              'dbdateline': '1700001000',
+              'number': '1',
+              'attachment': '2',
+              'attachments': {
+                '900': {
+                  'aid': '900',
+                  'filename': '素材.zip',
+                  'attachment': '202610/13/abc.zip',
+                  'url': 'https://img.stage1st.com/forum/',
+                  'attachsize': '1.2 MB',
+                },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('本帖包含 2 个附件'), findsNothing);
+    expect(find.textContaining('附件：素材.zip（1.2 MB）'), findsOneWidget);
+  });
 }
 
 class _NarrowPostHarness extends StatelessWidget {

@@ -13,9 +13,11 @@ class Post {
     this.avatar,
     this.images = const [],
     this.attachments = const {},
+    this.attachmentCount = 0,
   });
 
   factory Post.fromJson(Map<String, dynamic> json) {
+    final parsedCount = int.tryParse(json['attachment']?.toString() ?? '') ?? 0;
     return Post(
       pid: json['pid']?.toString() ?? '',
       message: json['message']?.toString() ?? '',
@@ -28,6 +30,7 @@ class Post {
         'https://avatar.stage1st.com/avatar.php?uid=${json['authorid']}&size=small',
       ),
       attachments: PostAttachment.parseMap(json['attachments']),
+      attachmentCount: parsedCount < 0 ? 0 : parsedCount,
     );
   }
   final String pid;
@@ -42,4 +45,7 @@ class Post {
 
   /// 楼层附件（key 为 aid）；正文 `[attach]` / `[attachimg]` 引用它。
   final Map<String, PostAttachment> attachments;
+
+  /// 服务端 `postlist[].attachment` 标记的楼层附件数量/标识（> 0 表示有附件）。
+  final int attachmentCount;
 }

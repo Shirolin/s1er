@@ -19,6 +19,7 @@ import '../utils/post_signature.dart';
 import 'avatar_fallback.dart';
 import 'bbcode_renderer.dart';
 import 'force_show_images.dart';
+import 'post_attachment_notice.dart';
 
 /// Keys for full-card vs per-section capture (chunked stitch path).
 class ShareCaptureKeys {
@@ -400,6 +401,10 @@ class ShareFloorBlock extends ConsumerWidget {
               zeroBodyMargin: true,
             ),
           ),
+          if (post.attachmentCount > 0 && post.attachments.isEmpty) ...[
+            const SizedBox(height: 8),
+            PostAttachmentNotice(attachmentCount: post.attachmentCount),
+          ],
           if (signature != null) ...[
             const SizedBox(height: 12),
             Text(

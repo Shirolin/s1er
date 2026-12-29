@@ -487,4 +487,26 @@ void main() {
     expect(resized1.width, 1);
     expect(resized1.height, isNull);
   });
+
+  testWidgets('null or empty url renders fallback without ProviderScope',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme('purple'),
+        home: const Scaffold(
+          body: Column(
+            children: [
+              WebAvatar(url: null, fallbackLetter: 'N'),
+              WebAvatar(url: '', fallbackLetter: 'E'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('N'), findsOneWidget);
+    expect(find.text('E'), findsOneWidget);
+    expect(find.byType(CachedNetworkImage), findsNothing);
+  });
 }

@@ -43,10 +43,15 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
   bool? _hasDiskCache;
   String? _probingUrl;
 
+  bool get _hasNetworkUrl {
+    final url = widget.url;
+    return url != null && url.isNotEmpty;
+  }
+
   @override
   void initState() {
     super.initState();
-    if (!_shouldAutoLoad()) {
+    if (_hasNetworkUrl && !kIsWeb && !_shouldAutoLoad()) {
       _checkDiskCache();
     }
   }
@@ -58,7 +63,7 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
       _userRequestedLoad = false;
       _hasDiskCache = null;
       _probingUrl = null;
-      if (!_shouldAutoLoad()) {
+      if (_hasNetworkUrl && !kIsWeb && !_shouldAutoLoad()) {
         _checkDiskCache();
       }
     }

@@ -1817,7 +1817,9 @@ class _ThreadDetailPostTile extends ConsumerWidget {
         post: post,
         allPosts: state.posts,
         onRequestSearchAllPages: state.totalPages > 1
-            ? () => ref.read(postProvider(tid).notifier).fetchAllPagesPosts()
+            ? (targetPost) => ref
+                .read(postProvider(tid).notifier)
+                .searchCrossPageQuotes(targetPost)
             : null,
         displayFloor: displayFloor,
         tid: tid,

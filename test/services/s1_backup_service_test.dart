@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,8 +10,85 @@ import 'package:s1er/models/blacklist_record.dart';
 import 'package:s1er/models/reading_record.dart';
 import 'package:s1er/services/app_database.dart';
 import 'package:s1er/services/app_local_data.dart';
+import 'package:s1er/services/backup/bounded_inflate_stub.dart' as web_inflate;
+import 'package:s1er/services/backup/bounded_inflate_types.dart';
 import 'package:s1er/services/backup/s1_backup_codec.dart';
 import 'package:s1er/services/backup/s1_backup_service.dart';
+
+/// Patches the `uncompressedSize` field in both the local file header (+22)
+/// and central directory header (+24) of every entry in [zipBytes].
+Uint8List _patchZipUncompressedSize(Uint8List zipBytes, int fakeSize) {
+  final patched = Uint8List.fromList(zipBytes);
+  final data = ByteData.sublistView(patched);
+
+  // Locate End of Central Directory (EOCD) signature 0x06054b50 from the end.
+  var eocdOffset = -1;
+  for (var i = patched.length - 22; i >= 0; i--) {
+    if (data.getUint32(i, Endian.little) == 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw StateError('EOCD not found in ZIP');
+  }
+
+  final entryCount = data.getUint16(eocdOffset + 10, Endian.little);
+  var cdOffset = data.getUint32(eocdOffset + 16, Endian.little);
+
+  for (var i = 0; i < entryCount; i++) {
+    if (data.getUint32(cdOffset, Endian.little) != 0x02014b50) {
+      throw StateError('Invalid central directory signature at $cdOffset');
+    }
+    data.setUint32(cdOffset + 24, fakeSize, Endian.little);
+    final fnLen = data.getUint16(cdOffset + 28, Endian.little);
+    final exLen = data.getUint16(cdOffset + 30, Endian.little);
+    final cmLen = data.getUint16(cdOffset + 32, Endian.little);
+    final localOffset = data.getUint32(cdOffset + 42, Endian.little);
+
+    if (data.getUint32(localOffset, Endian.little) != 0x04034b50) {
+      throw StateError('Invalid local header signature at $localOffset');
+    }
+    data.setUint32(localOffset + 22, fakeSize, Endian.little);
+
+    cdOffset += 46 + fnLen + exLen + cmLen;
+  }
+
+  return patched;
+}
+
+/// Patches the compression method field in both local (+8) and central (+10)
+/// headers of every entry in [zipBytes].
+Uint8List _patchZipCompressionMethod(Uint8List zipBytes, int method) {
+  final patched = Uint8List.fromList(zipBytes);
+  final data = ByteData.sublistView(patched);
+
+  var eocdOffset = -1;
+  for (var i = patched.length - 22; i >= 0; i--) {
+    if (data.getUint32(i, Endian.little) == 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw StateError('EOCD not found in ZIP');
+  }
+
+  final entryCount = data.getUint16(eocdOffset + 10, Endian.little);
+  var cdOffset = data.getUint32(eocdOffset + 16, Endian.little);
+
+  for (var i = 0; i < entryCount; i++) {
+    data.setUint16(cdOffset + 10, method, Endian.little);
+    final fnLen = data.getUint16(cdOffset + 28, Endian.little);
+    final exLen = data.getUint16(cdOffset + 30, Endian.little);
+    final cmLen = data.getUint16(cdOffset + 32, Endian.little);
+    final localOffset = data.getUint32(cdOffset + 42, Endian.little);
+    data.setUint16(localOffset + 8, method, Endian.little);
+    cdOffset += 46 + fnLen + exLen + cmLen;
+  }
+
+  return patched;
+}
 
 void main() {
   late AppDatabase db;
@@ -75,6 +156,316 @@ void main() {
             (e) => e.message,
             'message',
             contains('过大'),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'rejects single DEFLATE entry exceeding maxSingleFileBytes with spoofed header',
+        () {
+      const padBytes = 10 * 1024 * 1024;
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final uncompressedBytes = utf8.encode('${' ' * padBytes}$manifestBody');
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile(
+            'manifest.json',
+            uncompressedBytes.length,
+            uncompressedBytes,
+          ),
+        );
+      final normalZip = ZipEncoder().encodeBytes(archive);
+      final spoofedZip = _patchZipUncompressedSize(normalZip, 64);
+
+      expect(
+        () => S1BackupCodec.decode(spoofedZip),
+        throwsA(
+          isA<S1BackupException>().having(
+            (e) => e.message,
+            'message',
+            contains('备份内文件过大'),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'rejects multiple DEFLATE entries exceeding maxUncompressedBytes with spoofed headers',
+        () {
+      const padBytes = 7 * 1024 * 1024;
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final paddedObject = utf8.encode('${' ' * padBytes}{}');
+      final paddedArray = utf8.encode('${' ' * padBytes}[]');
+      final manifestBytes = utf8.encode(manifestBody);
+
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        )
+        ..addFile(
+          ArchiveFile('settings.json', paddedObject.length, paddedObject),
+        )
+        ..addFile(
+          ArchiveFile('reading_history.json', paddedArray.length, paddedArray),
+        )
+        ..addFile(
+          ArchiveFile('blacklist.json', paddedArray.length, paddedArray),
+        )
+        ..addFile(
+          ArchiveFile('poll_votes.json', paddedArray.length, paddedArray),
+        )
+        ..addFile(
+          ArchiveFile('pinned_threads.json', paddedArray.length, paddedArray),
+        );
+      final normalZip = ZipEncoder().encodeBytes(archive);
+      final spoofedZip = _patchZipUncompressedSize(normalZip, 64);
+
+      expect(
+        () => S1BackupCodec.decode(spoofedZip),
+        throwsA(
+          isA<S1BackupException>().having(
+            (e) => e.message,
+            'message',
+            contains('备份解压后过大'),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'rejects unexpected DEFLATE entries exceeding maxUncompressedBytes with spoofed headers',
+        () {
+      const padBytes = 7 * 1024 * 1024;
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final manifestBytes = utf8.encode(manifestBody);
+      final extraPayload = utf8.encode(' ' * padBytes);
+
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+      for (var i = 0; i < 5; i++) {
+        archive.addFile(
+          ArchiveFile('extra_$i.txt', extraPayload.length, extraPayload),
+        );
+      }
+      final normalZip = ZipEncoder().encodeBytes(archive);
+      final spoofedZip = _patchZipUncompressedSize(normalZip, 64);
+
+      expect(
+        () => S1BackupCodec.decode(spoofedZip),
+        throwsA(
+          isA<S1BackupException>().having(
+            (e) => e.message,
+            'message',
+            contains('备份解压后过大'),
+          ),
+        ),
+      );
+    });
+
+    test(
+        'rejects stored entry exceeding maxSingleFileBytes with spoofed header',
+        () {
+      const padBytes = 9 * 1024 * 1024;
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final uncompressedBytes = utf8.encode('${' ' * padBytes}$manifestBody');
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile.noCompress(
+            'manifest.json',
+            uncompressedBytes.length,
+            uncompressedBytes,
+          ),
+        );
+      final normalZip = ZipEncoder().encodeBytes(archive);
+      final spoofedZip = _patchZipUncompressedSize(normalZip, 64);
+
+      expect(
+        () => S1BackupCodec.decode(spoofedZip),
+        throwsA(
+          isA<S1BackupException>().having(
+            (e) => e.message,
+            'message',
+            contains('备份内文件过大'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects symlink entries in backup zip', () {
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final manifestBytes = utf8.encode(manifestBody);
+      final targetBytes = utf8.encode('/etc/passwd');
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        )
+        ..addFile(ArchiveFile('link.json', targetBytes.length, targetBytes));
+      final zipBytes = Uint8List.fromList(ZipEncoder().encodeBytes(archive));
+      // Mark the second central directory entry as a UNIX symlink
+      // (versionMadeBy high byte = 3, mode = 0120777 / 0xa1ff in upper 16 bits).
+      final data = ByteData.sublistView(zipBytes);
+      var eocdOffset = -1;
+      for (var i = zipBytes.length - 22; i >= 0; i--) {
+        if (data.getUint32(i, Endian.little) == 0x06054b50) {
+          eocdOffset = i;
+          break;
+        }
+      }
+      var cdOffset = data.getUint32(eocdOffset + 16, Endian.little);
+      // Skip first entry (manifest.json) to reach link.json.
+      final firstFnLen = data.getUint16(cdOffset + 28, Endian.little);
+      final firstExLen = data.getUint16(cdOffset + 30, Endian.little);
+      final firstCmLen = data.getUint16(cdOffset + 32, Endian.little);
+      cdOffset += 46 + firstFnLen + firstExLen + firstCmLen;
+      data.setUint16(cdOffset + 4, 0x031e, Endian.little);
+      data.setUint32(cdOffset + 38, 0xa1ff << 16, Endian.little);
+
+      expect(
+        () => S1BackupCodec.decode(zipBytes),
+        throwsA(
+          isA<S1BackupException>().having(
+            (e) => e.message,
+            'message',
+            contains('符号链接'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects unsupported compression methods in backup zip', () {
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final manifestBytes = utf8.encode(manifestBody);
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+      final zipBytes = ZipEncoder().encodeBytes(archive);
+      final bzip2Zip = _patchZipCompressionMethod(zipBytes, 12);
+
+      expect(
+        () => S1BackupCodec.decode(bzip2Zip),
+        throwsA(
+          isA<S1BackupException>().having(
+            (e) => e.message,
+            'message',
+            contains('压缩方式'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects duplicate entry names in backup zip', () {
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final manifestBytes = utf8.encode(manifestBody);
+      // Archive deduplicates by filename on addFile, so add a same-length
+      // placeholder name and rename it to manifest.json in the ZIP headers.
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        )
+        ..addFile(
+          ArchiveFile('manifest.dup0', manifestBytes.length, manifestBytes),
+        );
+      final zipBytes = Uint8List.fromList(ZipEncoder().encodeBytes(archive));
+      final data = ByteData.sublistView(zipBytes);
+      var eocdOffset = -1;
+      for (var i = zipBytes.length - 22; i >= 0; i--) {
+        if (data.getUint32(i, Endian.little) == 0x06054b50) {
+          eocdOffset = i;
+          break;
+        }
+      }
+      var cdOffset = data.getUint32(eocdOffset + 16, Endian.little);
+      final firstFnLen = data.getUint16(cdOffset + 28, Endian.little);
+      final firstExLen = data.getUint16(cdOffset + 30, Endian.little);
+      final firstCmLen = data.getUint16(cdOffset + 32, Endian.little);
+      cdOffset += 46 + firstFnLen + firstExLen + firstCmLen;
+      final localOffset = data.getUint32(cdOffset + 42, Endian.little);
+      final dupName = utf8.encode('manifest.json');
+      zipBytes.setRange(cdOffset + 46, cdOffset + 46 + dupName.length, dupName);
+      zipBytes.setRange(
+        localOffset + 30,
+        localOffset + 30 + dupName.length,
+        dupName,
+      );
+
+      expect(
+        () => S1BackupCodec.decode(zipBytes),
+        throwsA(
+          isA<S1BackupException>().having(
+            (e) => e.message,
+            'message',
+            contains('重复文件'),
+          ),
+        ),
+      );
+    });
+
+    test('ignores small unknown entries per backup format v1 spec', () {
+      const manifestBody = '{"format":"s1-backup","format_version":1,'
+          '"exported_at":"2026-07-12T00:00:00Z","contents":[]}';
+      final manifestBytes = utf8.encode(manifestBody);
+      final noteBytes = utf8.encode('hello world');
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        )
+        ..addFile(ArchiveFile('README.txt', noteBytes.length, noteBytes));
+      final zipBytes = ZipEncoder().encodeBytes(archive);
+
+      final decoded = S1BackupCodec.decode(zipBytes);
+      expect(decoded.manifest['format'], s1BackupFormatId);
+    });
+
+    test('pure-Dart web fallback enforces single-file and total byte limits',
+        () {
+      final sample = Uint8List.fromList(utf8.encode('hello s1er backup' * 100));
+      final compressed = Uint8List.fromList(Deflate(sample).getBytes());
+
+      final ok = web_inflate.inflateRawDeflateBounded(
+        compressed,
+        maxSingleFileBytes: sample.length,
+        remainingTotalBytes: sample.length,
+      );
+      expect(ok.bytes, equals(sample));
+      expect(ok.inflatedLength, sample.length);
+
+      expect(
+        () => web_inflate.inflateRawDeflateBounded(
+          compressed,
+          maxSingleFileBytes: sample.length - 1,
+          remainingTotalBytes: sample.length * 2,
+        ),
+        throwsA(
+          isA<BoundedInflateLimitExceeded>().having(
+            (e) => e.exceededTotal,
+            'exceededTotal',
+            isFalse,
+          ),
+        ),
+      );
+
+      expect(
+        () => web_inflate.inflateRawDeflateBounded(
+          compressed,
+          maxSingleFileBytes: sample.length * 2,
+          remainingTotalBytes: sample.length - 1,
+        ),
+        throwsA(
+          isA<BoundedInflateLimitExceeded>().having(
+            (e) => e.exceededTotal,
+            'exceededTotal',
+            isTrue,
           ),
         ),
       );

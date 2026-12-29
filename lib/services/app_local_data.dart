@@ -65,7 +65,7 @@ class AppLocalData {
     final future = _readingHistoryLoad ??= _loadReadingHistory();
     try {
       await future;
-    } catch (_) {
+    } on Object {
       if (identical(_readingHistoryLoad, future)) {
         _readingHistoryLoad = null;
       }
@@ -78,7 +78,7 @@ class AppLocalData {
     final future = _pollVotesLoad ??= _loadPollVotes();
     try {
       await future;
-    } catch (_) {
+    } on Object {
       if (identical(_pollVotesLoad, future)) {
         _pollVotesLoad = null;
       }
@@ -91,7 +91,7 @@ class AppLocalData {
     final future = _blacklistLoad ??= _loadBlacklist();
     try {
       await future;
-    } catch (_) {
+    } on Object {
       if (identical(_blacklistLoad, future)) {
         _blacklistLoad = null;
       }

@@ -149,6 +149,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
   final _progress = ReadingProgressTracker();
   bool _pendingInitialNavigation = false;
   bool _openScrollConsumed = false;
+  bool _openScrollConsumeScheduled = false;
   int _openScrollRetryCount = 0;
   Timer? _locateOverlayTimer;
   String? _highlightPid;
@@ -228,6 +229,27 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // 切双栏 / 任意新 State 挂载时，provider 可能已有加载好的数据且不再变化，
+    // build 中的 ref.listen 不会触发；首帧后主动消费已有的 openScrollTarget。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = ref.read(postProvider(widget.tid)).asData?.value;
+      if (state == null) return;
+      _maybeShowLocateError(state);
+      if (_openScrollConsumeScheduled ||
+          _manualPageChange ||
+          _openScrollConsumed ||
+          state.openScrollTarget == null) {
+        return;
+      }
+      _openScrollConsumeScheduled = true;
+      unawaited(_consumeOpenScrollTarget(state));
+    });
+  }
+
+  @override
   void dispose() {
     _locateOverlayTimer?.cancel();
     widget.chromeBridge?.clear();
@@ -244,6 +266,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
     _clearLocateOverlayTimer();
     _openScrollRetryCount = 0;
     _openScrollConsumed = false;
+    _openScrollConsumeScheduled = false;
   }
 
   void _beginLocateOverlayIfNeeded() {
@@ -253,7 +276,30 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
     });
   }
 
+  /// 帧末调度消费 openScrollTarget；防重入，避免连续 build / 监听重复执行。
+  void _scheduleConsumeOpenScrollTarget() {
+    if (_openScrollConsumeScheduled ||
+        _manualPageChange ||
+        _openScrollConsumed) {
+      return;
+    }
+    _openScrollConsumeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _openScrollConsumed || _manualPageChange) {
+        _openScrollConsumeScheduled = false;
+        return;
+      }
+      final state = ref.read(postProvider(widget.tid)).asData?.value;
+      if (state == null || state.openScrollTarget == null) {
+        _openScrollConsumeScheduled = false;
+        return;
+      }
+      unawaited(_consumeOpenScrollTarget(state));
+    });
+  }
+
   void _forceRevealLocateOverlay() {
+    _openScrollConsumeScheduled = false;
     if (!mounted || _openScrollConsumed) return;
     _clearLocateOverlayTimer();
     setState(() {
@@ -425,9 +471,15 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
   }
 
   Future<void> _consumeOpenScrollTarget(PostListState state) async {
-    if (_manualPageChange || _openScrollConsumed) return;
+    if (_manualPageChange || _openScrollConsumed) {
+      _openScrollConsumeScheduled = false;
+      return;
+    }
     final target = state.openScrollTarget;
-    if (target == null) return;
+    if (target == null) {
+      _openScrollConsumeScheduled = false;
+      return;
+    }
 
     _pendingInitialNavigation = true;
     _beginLocateOverlayIfNeeded();
@@ -439,9 +491,16 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
       setState(() {});
     }
     await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) {
+      _openScrollConsumeScheduled = false;
+      return;
+    }
 
     final ok = await _applyOpenScrollTarget(state, target);
-    if (!mounted) return;
+    if (!mounted) {
+      _openScrollConsumeScheduled = false;
+      return;
+    }
 
     if (ok) {
       _openScrollConsumed = true;
@@ -449,6 +508,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
       _pendingInitialNavigation = false;
       _openScrollRetryCount = 0;
       _clearLocateOverlayTimer();
+      _openScrollConsumeScheduled = false;
       if (mounted) setState(() {});
       ref.read(postProvider(widget.tid).notifier).clearOpenScrollTarget();
       await _flushProgressAfterProgrammaticScroll(
@@ -457,12 +517,16 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
     } else {
       _openScrollRetryCount++;
       if (_openScrollRetryCount >= _maxOpenScrollRetries) {
+        _openScrollConsumeScheduled = false;
         _forceRevealLocateOverlay();
         return;
       }
       // 懒列表尚未构建目标楼：短暂等待后重试。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _openScrollConsumed) return;
+        if (!mounted || _openScrollConsumed || _manualPageChange) {
+          _openScrollConsumeScheduled = false;
+          return;
+        }
         unawaited(_consumeOpenScrollTarget(state));
       });
     }
@@ -1319,7 +1383,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
       next.whenData((state) {
         _maybeShowLocateError(state);
         if (!_openScrollConsumed && state.openScrollTarget != null) {
-          unawaited(_consumeOpenScrollTarget(state));
+          _scheduleConsumeOpenScrollTarget();
         }
       });
     });
@@ -1470,6 +1534,13 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
           final hasPageQuery =
               PageSearch.normalizeQuery(_pageSearchQuery).isNotEmpty;
           final showLocateOverlay = _showLocateOverlay(state);
+          if (showLocateOverlay) {
+            // 兜底：任何路径下覆盖层为 true 都必须有超时强制揭示。
+            _beginLocateOverlayIfNeeded();
+          }
+          if (!_openScrollConsumed && state.openScrollTarget != null) {
+            _scheduleConsumeOpenScrollTarget();
+          }
 
           final replyFab = showPrimary
               ? S1FabItem(

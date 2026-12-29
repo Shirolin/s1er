@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:s1er/models/open_scroll_target.dart';
 import 'package:s1er/models/post.dart';
 import 'package:s1er/models/rate_log.dart';
 import 'package:s1er/models/thread.dart';
@@ -15,10 +17,12 @@ import 'package:s1er/providers/thread_rate_logs_provider.dart';
 import 'package:s1er/screens/forum_list_screen.dart';
 import 'package:s1er/screens/thread_detail_screen.dart';
 import 'package:s1er/screens/thread_route_screen.dart';
+import 'package:s1er/services/app_local_data.dart';
 import 'package:s1er/theme/app_theme.dart';
 import 'package:s1er/utils/thread_navigation.dart';
 import 'package:s1er/widgets/forum_split_pane_divider.dart';
 import 'package:s1er/widgets/thread_card.dart';
+import 'package:s1er/widgets/thread_locate_skeleton.dart';
 
 import '../helpers/test_local_data.dart';
 
@@ -34,29 +38,38 @@ class _GuestAuthNotifier extends AuthNotifier {
 }
 
 class _FakePostNotifier extends PostNotifier {
-  _FakePostNotifier(super.tid, this.fid);
+  _FakePostNotifier(
+    super.tid, {
+    this.fid,
+    this.openScrollTarget,
+    List<Post>? posts,
+  }) : posts = posts ??
+            [
+              Post(
+                pid: '1',
+                author: '用户',
+                authorId: '1',
+                message: '楼层正文',
+                dateline: 1700000000,
+                floor: 1,
+              ),
+            ];
 
   final String? fid;
+  final OpenScrollTarget? openScrollTarget;
+  final List<Post> posts;
 
   @override
   Future<PostListState> build() async {
     return PostListState(
-      posts: [
-        Post(
-          pid: '1',
-          author: '用户',
-          authorId: '1',
-          message: '楼层正文',
-          dateline: 1700000000,
-          floor: 1,
-        ),
-      ],
+      posts: posts,
       currentPage: 1,
       totalPages: 1,
       perPage: 10,
       totalReplies: 0,
       threadSubject: '测试主题',
       threadFid: fid,
+      openScrollTarget: openScrollTarget,
     );
   }
 }
@@ -92,10 +105,56 @@ class _TestThreadRateLogsNotifier extends ThreadRateLogsNotifier {
   Map<String, PostRateLog> build() => const {};
 }
 
+List<Override> _providerOverrides(
+  AppLocalData local, {
+  String? fid,
+  OpenScrollTarget? openScrollTarget,
+  List<Post>? posts,
+}) {
+  return [
+    localDataProvider.overrideWithValue(local),
+    settingsProvider.overrideWith(
+      () => SettingsNotifier(
+        initial: const AppSettings(
+          showImages: false,
+          recordReadingHistory: false,
+        ),
+      ),
+    ),
+    authStateProvider.overrideWith(_GuestAuthNotifier.new),
+    threadRateLogsProvider('100')
+        .overrideWith(() => _TestThreadRateLogsNotifier('100')),
+    postProvider('100').overrideWith(
+      () => _FakePostNotifier(
+        '100',
+        fid: fid,
+        openScrollTarget: openScrollTarget,
+        posts: posts,
+      ),
+    ),
+    threadListProvider('4').overrideWith(() => _FakeThreadListNotifier('4')),
+    fidToForumNameMapProvider.overrideWithValue(const {'4': '游戏论坛'}),
+  ];
+}
+
+/// 等 [postProvider] 已有数据后才挂载详情页，复现新 State 初始即面对已加载数据。
+class _MountDetailWhenLoaded extends ConsumerWidget {
+  const _MountDetailWhenLoaded();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final posts = ref.watch(postProvider('100'));
+    if (!posts.hasValue) return const Scaffold(body: SizedBox.shrink());
+    return const ThreadDetailScreen(tid: '100');
+  }
+}
+
 Future<GoRouter> _pumpRouteScreen(
   WidgetTester tester, {
   required Size size,
   required String? fid,
+  OpenScrollTarget? openScrollTarget,
+  List<Post>? posts,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -139,24 +198,12 @@ Future<GoRouter> _pumpRouteScreen(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [
-        localDataProvider.overrideWithValue(local),
-        settingsProvider.overrideWith(
-          () => SettingsNotifier(
-            initial: const AppSettings(
-              showImages: false,
-              recordReadingHistory: false,
-            ),
-          ),
-        ),
-        authStateProvider.overrideWith(_GuestAuthNotifier.new),
-        threadRateLogsProvider('100')
-            .overrideWith(() => _TestThreadRateLogsNotifier('100')),
-        postProvider('100').overrideWith(() => _FakePostNotifier('100', fid)),
-        threadListProvider('4')
-            .overrideWith(() => _FakeThreadListNotifier('4')),
-        fidToForumNameMapProvider.overrideWithValue(const {'4': '游戏论坛'}),
-      ],
+      overrides: _providerOverrides(
+        local,
+        fid: fid,
+        openScrollTarget: openScrollTarget,
+        posts: posts,
+      ),
       child: MaterialApp.router(
         theme: AppTheme.lightTheme('purple'),
         routerConfig: router,
@@ -165,6 +212,51 @@ Future<GoRouter> _pumpRouteScreen(
   );
   await tester.pumpAndSettle();
   return router;
+}
+
+Future<void> _pumpDetailWhenLoaded(
+  WidgetTester tester, {
+  String? fid = '4',
+  required OpenScrollTarget openScrollTarget,
+  List<Post>? posts,
+}) async {
+  tester.view.physicalSize = const Size(800, 1200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  final (db, local) = await openTestLocalData();
+  addTearDown(db.close);
+  await local.ensureReadingHistoryLoaded();
+
+  final router = GoRouter(
+    initialLocation: '/thread/100',
+    routes: [
+      GoRoute(
+        path: '/thread/:tid',
+        builder: (context, state) => const _MountDetailWhenLoaded(),
+      ),
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => const Scaffold(body: SizedBox()),
+      ),
+    ],
+  );
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: _providerOverrides(
+        local,
+        fid: fid,
+        openScrollTarget: openScrollTarget,
+        posts: posts,
+      ),
+      child: MaterialApp.router(
+        theme: AppTheme.lightTheme('purple'),
+        routerConfig: router,
+      ),
+    ),
+  );
 }
 
 void main() {
@@ -179,6 +271,31 @@ void main() {
     expect(find.byType(ThreadDetailScreen), findsOneWidget);
     expect(find.text('楼层正文'), findsOneWidget);
     expect(find.byTooltip('刷新主题列表'), findsOneWidget);
+  });
+
+  testWidgets(
+      'wide direct entry without fid resolves split and consumes '
+      'openScrollTarget', (tester) async {
+    await _pumpRouteScreen(
+      tester,
+      size: const Size(1440, 900),
+      fid: '4',
+      openScrollTarget: const ScrollToFloor(1),
+    );
+
+    expect(find.byType(ForumSplitPaneDivider), findsOneWidget);
+    expect(find.byType(ForumListScreen), findsOneWidget);
+    expect(find.byType(ThreadDetailScreen), findsOneWidget);
+    expect(find.byType(ThreadLocateSkeleton), findsNothing);
+    expect(find.text('楼层正文'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ThreadDetailScreen)),
+    );
+    expect(
+      container.read(postProvider('100')).asData?.value.openScrollTarget,
+      isNull,
+    );
   });
 
   testWidgets('wide entry without resolved forum fid stays single pane',
@@ -226,5 +343,51 @@ void main() {
       router.state.uri.queryParameters[ThreadRouteCodec.threadFidQuery],
       '4',
     );
+  });
+
+  testWidgets(
+      'detail mounted with loaded posts consumes pending openScrollTarget',
+      (tester) async {
+    await _pumpDetailWhenLoaded(
+      tester,
+      openScrollTarget: const ScrollToFloor(1),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ThreadLocateSkeleton), findsNothing);
+    expect(find.text('楼层正文'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ThreadDetailScreen)),
+    );
+    expect(
+      container.read(postProvider('100')).asData?.value.openScrollTarget,
+      isNull,
+    );
+  });
+
+  testWidgets(
+      'locate overlay falls back to revealing content after timeout',
+      (tester) async {
+    // 空楼层页让 ScrollToFloor 定位始终失败且不会提前成功，
+    // 只能由 2 秒兜底计时（或重试耗尽）移除覆盖层。
+    await _pumpDetailWhenLoaded(
+      tester,
+      openScrollTarget: const ScrollToFloor(1),
+      posts: const [],
+    );
+
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(ThreadLocateSkeleton), findsOneWidget);
+
+    // 未到 2 秒且重试未耗尽前仍在占位。
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ThreadLocateSkeleton), findsOneWidget);
+
+    // 超过兜底超时后自动揭示内容。
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(ThreadLocateSkeleton), findsNothing);
+    expect(find.text('暂无回复'), findsOneWidget);
   });
 }

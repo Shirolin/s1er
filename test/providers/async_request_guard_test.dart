@@ -670,8 +670,10 @@ void main() {
         required String message,
       }) =>
           sendCompleter.future;
-      api.onGetPmConversation = (
-              {required String touid, required int page}) async =>
+      api.onGetPmConversation = ({
+        required String touid,
+        required int page,
+      }) async =>
           _pmConversationResult(page: page);
 
       final notifier = container.read(pmConversationProvider('2').notifier);

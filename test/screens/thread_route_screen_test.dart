@@ -366,8 +366,7 @@ void main() {
     );
   });
 
-  testWidgets(
-      'locate overlay falls back to revealing content after timeout',
+  testWidgets('locate overlay falls back to revealing content after timeout',
       (tester) async {
     // 空楼层页让 ScrollToFloor 定位始终失败且不会提前成功，
     // 只能由 2 秒兜底计时（或重试耗尽）移除覆盖层。

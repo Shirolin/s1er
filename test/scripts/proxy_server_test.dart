@@ -34,12 +34,10 @@ Future<({int statusCode, Map<String, String> headers, String body})>
     socket.add(utf8.encode(buf.toString()));
     await socket.flush();
 
-    final raw = await socket
-        .fold<List<int>>(
-          [],
-          (acc, chunk) => acc..addAll(chunk),
-        )
-        .timeout(const Duration(seconds: 5));
+    final raw = await socket.fold<List<int>>(
+      [],
+      (acc, chunk) => acc..addAll(chunk),
+    ).timeout(const Duration(seconds: 5));
     final text = utf8.decode(raw, allowMalformed: true);
     final splitIdx = text.indexOf('\r\n\r\n');
     final head = splitIdx >= 0 ? text.substring(0, splitIdx) : text;

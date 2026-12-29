@@ -241,7 +241,8 @@ void main() {
       expect(container.read(postProvider('100')).asData!.value.currentPage, 3);
     });
 
-    test('searchCrossPageQuotes stops loop when disposed without mutating state',
+    test(
+        'searchCrossPageQuotes stops loop when disposed without mutating state',
         () async {
       final sub = container.listen(postProvider('100'), (_, __) {});
       final initialState = await container.read(postProvider('100').future);

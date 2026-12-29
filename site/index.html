@@ -41,7 +41,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/styles.css?v=20261228a" />
+    <link rel="stylesheet" href="css/styles.css?v=20261228b" />
     <meta property="og:title" content="S1er — Stage1st 第三方客户端" />
     <meta
       property="og:description"
@@ -119,7 +119,7 @@
             <a href="#platforms">平台</a>
           </div>
         </details>
-        <button class="theme-btn" type="button" data-theme-toggle aria-pressed="false" aria-label="切换到浅色主题">
+        <button class="theme-btn" type="button" data-theme-toggle aria-pressed="false" aria-label="浅色主题">
           <svg class="theme-btn__sun" viewBox="0 0 20 20" aria-hidden="true">
             <circle cx="10" cy="10" r="3.6" fill="currentColor" />
             <g stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
@@ -291,16 +291,24 @@
               width="1920"
               height="1080"
               aria-label="S1er v0.16.1 产品宣传视频"
+              data-promo-video
+              data-standard-src="assets/video/s1er-promo.mp4"
+              data-ad-src="assets/video/s1er-promo-ad.mp4"
             >
               <source src="assets/video/s1er-promo.mp4" type="video/mp4" />
               <track kind="captions" src="assets/video/s1er-promo.zh.vtt" srclang="zh" label="中文字幕" default />
               <track kind="descriptions" src="assets/video/s1er-promo.descriptions.zh.vtt" srclang="zh" label="画面描述" />
-              你的浏览器不支持内嵌视频播放，可以<a href="assets/video/s1er-promo.mp4" download>直接下载 MP4</a>观看。
+              你的浏览器不支持内嵌视频播放，可以<a href="assets/video/s1er-promo.mp4" download>直接下载 MP4</a>或<a href="assets/video/s1er-promo-ad.mp4" download>下载音频描述版 MP4</a>观看。
             </video>
           </div>
           <div class="promo__meta">
             <span>30 秒 · 1920×1080 · 60fps</span>
-            <a class="link" href="assets/video/s1er-promo.mp4" download="s1er-promo.mp4">下载宣传片 (MP4)</a>
+            <div class="promo__actions">
+              <button class="promo__ad-toggle" type="button" data-promo-ad-toggle aria-pressed="false">音频描述版</button>
+              <a class="link" href="assets/video/s1er-promo.mp4" download="s1er-promo.mp4">下载宣传片 (MP4)</a>
+              <a class="link" href="assets/video/s1er-promo-ad.mp4" download="s1er-promo-ad.mp4">下载音频描述版 (MP4)</a>
+            </div>
+            <p class="visually-hidden" role="status" data-promo-status></p>
             <details class="promo__transcript">
               <summary>查看视频文字稿与画面说明</summary>
               <div class="promo__transcript-body">
@@ -437,7 +445,7 @@
                   </div>
                 </div>
               </div>
-              <p class="state__word" data-quote-word>回帖</p>
+              <p class="state__word" role="status" data-quote-word>回帖</p>
             </div>
           </div>
         </div>
@@ -811,6 +819,6 @@
       </div>
     </footer>
 
-    <script src="js/main.js?v=20261228a" defer></script>
+    <script src="js/main.js?v=20261228b" defer></script>
   </body>
 </html>

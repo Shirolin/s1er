@@ -45,6 +45,7 @@
 
   --gutter: clamp(20px, 3.4vw, 48px);
   --wrap: 1360px;
+  --target-min: 24px;
 
   --t-display: clamp(2.25rem, 4.4vw, 3.5rem);
   --t-h2: clamp(1.625rem, 2.6vw, 2.125rem);
@@ -72,7 +73,7 @@
   --ink-soft: #45454f;
   --ink-muted: #6a6a76;
 
-  --accent: #0a6fac;
+  --accent: #086299;
   --accent-hover: #085a8c;
   --accent-ink: #ffffff;
 
@@ -145,7 +146,7 @@
 }
 
 :root[data-theme="light"][data-seed="blue"] {
-  --accent: #0a6fac;
+  --accent: #086299;
   --accent-hover: #085a8c;
   --accent-ink: #ffffff;
   --product: #cfe3fa;
@@ -936,6 +937,11 @@ h2 {
 }
 
 .pfloor__acts button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
   cursor: pointer;
   transition:
     background-color 0.16s var(--ease),
@@ -962,8 +968,8 @@ h2 {
 .pfloor__more {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
   margin-right: -2px;
   padding: 0;
   font-family: inherit;
@@ -1001,6 +1007,10 @@ h2 {
 }
 
 .pfloor__menu button {
+  display: flex;
+  align-items: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
   padding: 4px 16px;
   font-family: inherit;
   font-size: 0.78125rem;
@@ -1057,7 +1067,12 @@ h2 {
 }
 
 .app__cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
   padding: 1px 5px;
   font-family: inherit;
   font-size: 0.75rem;
@@ -1919,6 +1934,7 @@ h2 {
   .pfloor__acts button,
   .seed,
   .faces__toggle,
+  .promo__ad-toggle,
   .top__menu-btn,
   .top__menu-btn svg {
     transition: none;
@@ -2269,6 +2285,47 @@ h2 {
   margin-top: 14px;
   font-size: var(--t-small);
   color: var(--ink-muted);
+}
+
+.promo__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.promo__ad-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--t-small);
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color 0.16s var(--ease),
+    color 0.16s var(--ease);
+}
+
+.promo__ad-toggle:hover {
+  background: var(--surface-3);
+}
+
+.promo__ad-toggle[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.promo__ad-toggle[aria-pressed="true"]:hover {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
 }
 
 .promo__transcript {

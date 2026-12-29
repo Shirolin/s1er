@@ -11,7 +11,6 @@
     const light = theme === "light";
     if (themeBtn) {
       themeBtn.setAttribute("aria-pressed", String(light));
-      themeBtn.setAttribute("aria-label", light ? "切换到深色主题" : "切换到浅色主题");
     }
     if (themeMeta) themeMeta.setAttribute("content", light ? "#f5f5f8" : "#09090b");
   };
@@ -169,7 +168,6 @@
     const applyGifMotion = (paused, forceSource) => {
       gifsPaused = paused;
       gifToggle.setAttribute("aria-pressed", String(paused));
-      gifToggle.textContent = paused ? "播放动图" : "暂停动图";
 
       if (!forceSource) return;
 
@@ -203,6 +201,73 @@
         applyGifMotion(event.matches, false);
       });
     }
+  }
+
+  // —— 宣传片：标准版 / 音频描述版切换 ——
+  const promoVideo = document.querySelector("[data-promo-video]");
+  const promoAdToggle = document.querySelector("[data-promo-ad-toggle]");
+  const promoStatus = document.querySelector("[data-promo-status]");
+
+  if (promoVideo && promoAdToggle) {
+    const promoSource = promoVideo.querySelector("source");
+    const standardSrc = promoVideo.dataset.standardSrc || promoSource?.getAttribute("src") || "";
+    const adSrc = promoVideo.dataset.adSrc || "";
+    let adEnabled = false;
+    let pendingRestore = null;
+
+    const switchPromoSource = (useAd) => {
+      const targetSrc = useAd ? adSrc : standardSrc;
+      if (!targetSrc) return;
+
+      adEnabled = useAd;
+      promoAdToggle.setAttribute("aria-pressed", String(useAd));
+      if (promoStatus) {
+        promoStatus.textContent = useAd ? "已切换到音频描述版宣传片" : "已切换到标准版宣传片";
+      }
+
+      const wasPlaying = !promoVideo.paused && !promoVideo.ended;
+      const savedTime = Number.isFinite(promoVideo.currentTime) ? promoVideo.currentTime : 0;
+      const savedRate = promoVideo.playbackRate || 1;
+      const savedMuted = promoVideo.muted;
+      const savedVolume = promoVideo.volume;
+
+      if (pendingRestore) {
+        promoVideo.removeEventListener("loadedmetadata", pendingRestore);
+        pendingRestore = null;
+      }
+
+      pendingRestore = () => {
+        promoVideo.removeEventListener("loadedmetadata", pendingRestore);
+        pendingRestore = null;
+        const duration = Number.isFinite(promoVideo.duration) ? promoVideo.duration : 0;
+        if (savedTime > 0) {
+          promoVideo.currentTime = duration > 0 ? Math.min(savedTime, Math.max(0, duration - 0.1)) : savedTime;
+        }
+        promoVideo.playbackRate = savedRate;
+        promoVideo.muted = savedMuted;
+        promoVideo.volume = savedVolume;
+        if (wasPlaying) {
+          const playPromise = promoVideo.play();
+          if (playPromise && typeof playPromise.catch === "function") {
+            playPromise.catch(() => {
+              // 浏览器自动播放策略阻止时保持当前时间点等待用户点击播放
+            });
+          }
+        }
+      };
+
+      promoVideo.addEventListener("loadedmetadata", pendingRestore);
+      if (promoSource) {
+        promoSource.setAttribute("src", targetSrc);
+      } else {
+        promoVideo.setAttribute("src", targetSrc);
+      }
+      promoVideo.load();
+    };
+
+    promoAdToggle.addEventListener("click", () => {
+      switchPromoSource(!adEnabled);
+    });
   }
 
   // —— 段落入场 ——

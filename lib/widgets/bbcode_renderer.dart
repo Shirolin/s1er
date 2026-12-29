@@ -171,41 +171,44 @@ class BbcodeRenderer extends ConsumerWidget {
             : 0;
 
     // Expand chip only on the post root — nested quote renderers share the
-    // counter and must not emit a second CTA.
+    // counter and must not emit a second CTA. Placed outside SelectionArea so
+    // pointer taps do not trigger SelectableRegion focus/ensureVisible scroll
+    // jumps while remaining keyboard-focusable via Tab.
+    Widget? expandChip;
     if (quoteDepth == 0 &&
         hiddenCount > 0 &&
         showImages &&
         onExpandImages != null) {
-      widgets.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          // 独立 CTA：居中比贴左更易扫读；ExcludeFocus 避免点击抢焦点后
-          // ensureVisible 把列表滚到其它楼层。
-          child: Center(
-            child: ExcludeFocus(
-              child: ActionChip(
-                mouseCursor: S1MouseCursors.clickable,
-                avatar: Icon(
-                  Icons.image_outlined,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                label: Text('还有 $hiddenCount 张图片，点击展开'),
-                onPressed: onExpandImages,
-              ),
+      expandChip = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Center(
+          child: ActionChip(
+            mouseCursor: S1MouseCursors.clickable,
+            avatar: Icon(
+              Icons.image_outlined,
+              size: 18,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
+            label: Text('还有 $hiddenCount 张图片，点击展开'),
+            onPressed: onExpandImages,
           ),
         ),
       );
     }
 
-    final column = Column(
+    Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: widgets,
     );
     // 仅顶层包 SelectionArea，避免引用区内嵌再包一层切断选区。
-    if (quoteDepth > 0 || !selectable) return column;
-    return SelectionArea(child: column);
+    if (quoteDepth == 0 && selectable) {
+      content = SelectionArea(child: content);
+    }
+    if (expandChip == null) return content;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [content, expandChip],
+    );
   }
 
   List<Widget> _buildParts(

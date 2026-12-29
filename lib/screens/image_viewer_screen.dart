@@ -367,6 +367,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
             button: true,
             label: '重试加载图片',
             child: S1ClickRegion(
+              excludeFromSemantics: true,
               onTap: () => _loadImage(isRetry: true),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

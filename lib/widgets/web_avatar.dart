@@ -129,6 +129,7 @@ class _WebAvatarState extends ConsumerState<WebAvatar> {
     final canLoad = _hasDiskCache == true || _shouldAutoLoad();
     if (!canLoad) {
       return S1ClickRegion(
+        semanticLabel: '点击加载头像',
         onTap: _requestLoad,
         child: _fallback(context),
       );

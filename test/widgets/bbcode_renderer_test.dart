@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -663,6 +664,114 @@ void main() {
 
       expect(router.state.uri.toString(), '/thread/123?page=2');
       expect(find.text('主题 123'), findsOneWidget);
+    });
+
+    testWidgets(
+        'hidden-image expand chip is reachable via Tab and activates via keyboard',
+        (tester) async {
+      var expandCount = 0;
+
+      await tester.pumpWidget(
+        _wrapBbcode(
+          BbcodeRenderer(
+            bbcode: '[img]https://example.com/1.jpg[/img]'
+                '[img]https://example.com/2.jpg[/img]'
+                '[img]https://example.com/3.jpg[/img]',
+            imageIndexCounter: PostImageIndexCounter(),
+            onExpandImages: () => expandCount++,
+          ),
+          settings: const AppSettings(maxImagesPerPost: 2),
+        ),
+      );
+      await tester.pump();
+
+      final chipFinder = find.widgetWithText(ActionChip, '还有 1 张图片，点击展开');
+      expect(chipFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: chipFinder, matching: find.byType(ExcludeFocus)),
+        findsNothing,
+      );
+
+      // Tab until the ActionChip (or its descendant focus node) has primary focus.
+      var reachedChip = false;
+      for (var i = 0; i < 12; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final primary = FocusManager.instance.primaryFocus;
+        if (primary != null &&
+            primary.context != null &&
+            find
+                .ancestor(
+                  of: find.byElementPredicate((e) => e == primary.context),
+                  matching: chipFinder,
+                )
+                .evaluate()
+                .isNotEmpty) {
+          reachedChip = true;
+          break;
+        }
+      }
+      expect(
+        reachedChip,
+        isTrue,
+        reason: 'Tab traversal should reach the hidden-image ActionChip',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(expandCount, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(expandCount, 2);
+    });
+
+    testWidgets(
+        'pointer tap on hidden-image expand chip does not jump list scroll offset',
+        (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var expanded = false;
+
+      await tester.pumpWidget(
+        _wrapBbcode(
+          StatefulBuilder(
+            builder: (context, setState) {
+              return ListView(
+                controller: controller,
+                children: [
+                  const SizedBox(height: 500, child: Text('Floor 1')),
+                  BbcodeRenderer(
+                    bbcode: 'Floor 2 body '
+                        '[img]https://example.com/1.jpg[/img]'
+                        '[img]https://example.com/2.jpg[/img]'
+                        '[img]https://example.com/3.jpg[/img]',
+                    imageIndexCounter: PostImageIndexCounter(),
+                    imagesExpanded: expanded,
+                    onExpandImages: () => setState(() => expanded = true),
+                  ),
+                  const SizedBox(height: 800, child: Text('Floor 3')),
+                ],
+              );
+            },
+          ),
+          settings: const AppSettings(maxImagesPerPost: 2),
+        ),
+      );
+      await tester.pump();
+
+      controller.jumpTo(450);
+      await tester.pump();
+      final offsetBefore = controller.offset;
+
+      final chip = find.widgetWithText(ActionChip, '还有 1 张图片，点击展开');
+      expect(chip, findsOneWidget);
+
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+
+      expect(expanded, isTrue);
+      expect(controller.offset, closeTo(offsetBefore, 0.1));
     });
   });
 }

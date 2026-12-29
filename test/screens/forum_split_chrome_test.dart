@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:s1er/theme/app_theme.dart';
 import 'package:s1er/widgets/forum_split_breadcrumb_title.dart';
@@ -29,6 +30,57 @@ void main() {
     expect(find.text('游戏论坛'), findsOneWidget);
     expect(find.text('›'), findsOneWidget);
     expect(find.text('测试主题'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ForumSplitBreadcrumbTitle exposes button semantics and keyboard activation',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    var forumTapped = 0;
+    var threadTapped = 0;
+
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme('purple'),
+          home: Scaffold(
+            appBar: AppBar(
+              title: ForumSplitBreadcrumbTitle(
+                forumLabel: '游戏论坛',
+                threadTitle: '测试主题',
+                onForumTap: () => forumTapped++,
+                onThreadTap: () => threadTapped++,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final forumFinder = find.bySemanticsLabel('返回版块 游戏论坛');
+      expect(forumFinder, findsOneWidget);
+      expect(tester.getSemantics(forumFinder).flagsCollection.isButton, isTrue);
+
+      final threadFinder = find.bySemanticsLabel('查看完整标题：测试主题');
+      expect(threadFinder, findsOneWidget);
+      expect(
+        tester.getSemantics(threadFinder).flagsCollection.isButton,
+        isTrue,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(forumTapped, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(threadTapped, 1);
+    } finally {
+      handle.dispose();
+    }
   });
 
   testWidgets('S1FabStack renders extended FAB when configured',
